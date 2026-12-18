@@ -1,29 +1,53 @@
 import axios from 'axios';
 import getConfig from 'next/config';
-import { fromUrl, parseDomain, ParseResultType } from 'parse-domain';
 import { getBaseUrl } from '../../lib/request';
+
+/**
+ * The proxy forwards requests (with cookies and the server-side authorization header) to the backend, so it must
+ * only ever talk to the backend's own origins. Origins are compared exactly (scheme + host + port). The old check
+ * only compared the registrable domain, which allowed e.g. http://localhost:6379 (Redis) or any other port/service
+ * on the same host - a server-side request forgery hole.
+ *
+ * Allowed origins: the origin of baseUrl, plus the origins produced by apiFormat (where "{0}" in the host may be
+ * any single DNS label, e.g. https://{0}.roblox.com{1} allows https://catalog.roblox.com).
+ */
 const UrlUtilities = (() => {
-  const getDomainFromUrl = (url) => {
-    const baseDomainParsed = parseDomain(fromUrl(url));
-    if (baseDomainParsed.type === ParseResultType.Listed) {
-      return baseDomainParsed.domain + '.' + baseDomainParsed.topLevelDomains.join('.');
-    } else if (baseDomainParsed.type === ParseResultType.Ip) {
-      return baseDomainParsed.hostname;
-    }else if (baseDomainParsed.type === ParseResultType.Reserved) {
-      if (baseDomainParsed.hostname === 'localhost') {
-        return 'localhost';
+  const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+  const getAllowedOrigins = () => {
+    const config = getConfig();
+    const backend = (config && config.publicRuntimeConfig && config.publicRuntimeConfig.backend) || {};
+    const exact = [new URL(getBaseUrl()).origin.toLowerCase()];
+    const patterns = [];
+    if (typeof backend.apiFormat === 'string') {
+      const originTemplate = backend.apiFormat.match(/^https?:\/\/[^/]+/i);
+      if (originTemplate) {
+        const template = originTemplate[0].replace('{1}', '').toLowerCase();
+        if (template.includes('{0}')) {
+          const regex = '^' + escapeRegex(template).replace(escapeRegex('{0}'), '[a-z0-9-]+') + '$';
+          patterns.push(new RegExp(regex));
+        } else {
+          exact.push(new URL(template).origin.toLowerCase());
+        }
       }
-      throw new Error('The only allowed reserved domain type is localhost, got ' + baseDomainParsed.hostname);
-    } else {
-      throw new Error('Unsupported domain type: ' + baseDomainParsed.type);
     }
-  }
-  const baseWithDomainAndTld = getDomainFromUrl(getBaseUrl()).toLowerCase();
+    return { exact, patterns };
+  };
 
   return {
     isSafe: (rawUrl) => {
-      const parsedWithDomainAndTld = getDomainFromUrl(rawUrl).toLowerCase();
-      return parsedWithDomainAndTld === baseWithDomainAndTld;
+      if (typeof rawUrl !== 'string' || rawUrl.length === 0) return false;
+      let parsed;
+      try {
+        parsed = new URL(rawUrl);
+      } catch (e) {
+        return false;
+      }
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+      if (parsed.username || parsed.password) return false;
+      const origin = parsed.origin.toLowerCase();
+      const { exact, patterns } = getAllowedOrigins();
+      return exact.includes(origin) || patterns.some((r) => r.test(origin));
     },
   }
 })();

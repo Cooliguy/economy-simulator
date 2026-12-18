@@ -71,6 +71,13 @@ public class AssetsService : ServiceBase, IService
             Metrics.SecurityMetrics.ReportBadCharacterFoundInAssetContentName(key, "/", "GetAssetContent");
             throw new ArgumentException("GetAssetContent error 1");
         }
+        // Defence in depth against path traversal: content keys are plain file names (hash[.ext]).
+        if (string.IsNullOrEmpty(key) || key.Contains('\\') || key.Contains("..", StringComparison.Ordinal) ||
+            key.Any(char.IsControl))
+        {
+            Metrics.SecurityMetrics.ReportBadCharacterFoundInAssetContentName(key, "path", "GetAssetContent");
+            throw new ArgumentException("GetAssetContent error 2");
+        }
         
         var fullPath = Configuration.AssetDirectory + key;
         for (var i = 0; i < 10; i++)

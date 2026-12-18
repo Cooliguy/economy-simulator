@@ -20,7 +20,9 @@ Postgresql (13+) and redis are required. If you're on windows, you will need to 
 
 2. Install nodejs, go (lang), and dotnet 6. go into the services/api directory in a terminal, run "npm i", then run "npx knex migrate:latest".
 
-3. Go into the services/Roblox/Roblox.Website folder and rename "appsettings.example.json" to "appsettings.json". Put in your DB info and any other configurable things. Also make sure to edit the "Directories" stuff (change "/home/my_username/source-code/" to the exact path of the unzipped source code, i.e. the path this README file is in)
+3. Go into the services/Roblox/Roblox.Website folder and copy "appsettings.example.json" to "appsettings.json" and "game-servers.example.json" to "game-servers.json". Put in your DB info and any other configurable things. Also make sure to edit the "Directories" stuff so they point at the exact path of this checkout.
+   Every value marked CHANGE_ME must be replaced with a fresh random secret, e.g. the output of: openssl rand -base64 48
+   The site refuses to start if a required secret is missing, shorter than 32 characters, or still says CHANGE_ME. See "SECURITY & PRIVACY" below.
 
 4. Go into the "services/Roblox/Roblox.Website" folder in a terminal, and run "dotnet run". If everything is successful, you should be able to visit the site at "http://localhost:5000/".
 
@@ -28,8 +30,29 @@ Postgresql (13+) and redis are required. If you're on windows, you will need to 
 
 6. Open "services/2016-roblox-main/docs/get-started.md" and follow the guide for setting up 2016-roblox (this is the frontend). You should change the "https://{0}.roblox.com{1}" api format to "http://localhost:5000/apisite/{0}{1}"
 
-7. Register an account, then copy your user id and replace the "12" in "OwnerUserId" (inside appsettings) with your user id. ctrl+c the "dotnet run" command to close it, then run it again to start the site back up. You should now be able to go to "http://localhost:5000/admin/" for admin stuff.
+7. Register an account, then copy your user id and put it in "OwnerUserId" (inside appsettings). The owner implicitly has every staff permission and is the only account (besides staff you grant "MakeItemLimited"/"SetRobuxPrice") that can release Limited items or price items in Robux. ctrl+c the "dotnet run" command to close it, then run it again to start the site back up. You should now be able to go to "http://localhost:5000/admin/" for admin stuff.
 
-8. In order to upload things, you will have to start up the "asset validation service". You can do this by going into "services/AssetValidationServiceV2" in a terminal and running "go run main.go".
+8. In order to upload things, you will have to start up the "asset validation service". Go into "services/AssetValidationServiceV2" in a terminal and run:
+   AVS_AUTHORIZATION="<same value as AssetValidation:Authorization in appsettings>" go run main.go
+   Optional: AVS_LISTEN (default 127.0.0.1:4300 - keep it on localhost), AVS_MAX_BODY_MB (default 100).
+   For systemd, put those variables in /etc/rer/asset-validation.env (chmod 600).
+
+9. The game server (services/game-server) reads config.json; copy config.example.json and set "authorization" to the same value as GameServerAuthorization.
 
 Note that the "game-server" program will probably need a lot of edits to actually work as a game service and/or render service.
+
+SECURITY & PRIVACY (Retro Economy: Redux)
+-----------------------------------------
+* Raw IP addresses are never stored. Every IP is turned into HMAC-SHA256(Privacy:IpHashKey, normalized IP + context salt)
+  before it touches Redis, the database, metrics or the admin panel. IPv6 is reduced to its /64 first. Without the key the
+  hashes cannot be reversed by brute-forcing the IPv4 space. Keep Privacy:IpHashKey secret and do not change it after launch:
+  changing it resets IP-based rate limits.
+* Privacy:TrustCloudflareHeaders - only set true if the site is ONLY reachable through Cloudflare. Otherwise clients could
+  spoof the cf-connecting-ip header.
+* All shared secrets (Authorization, GameServerAuthorization, RccAuthorization, AssetValidation:Authorization, Jwt:Sessions,
+  Secrets:*) are compared in constant time and fail closed when empty.
+* ROTATE THESE NOW if you ever ran the original source: the old hard-coded user-agent bypass and verification secrets were
+  public in the repository and are now rejected at startup. Rotating Jwt:Sessions logs everyone out; rotating
+  Secrets:UserAgentBypass invalidates existing captcha-bypass cookies. Both are safe to rotate.
+* Swagger (/swagger) is only enabled in Debug builds.
+* Never commit appsettings.json, game-servers.json or services/game-server/config.json (they are git-ignored).

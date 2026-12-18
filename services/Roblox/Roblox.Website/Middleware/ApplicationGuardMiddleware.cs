@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Http.Extensions;
 using Microsoft.Net.Http.Headers;
 using Roblox.Libraries.EasyJwt;
 using Roblox.Libraries.Password;
+using Roblox.Libraries.Security;
 using Roblox.Logging;
 using Roblox.Models.Sessions;
 using Roblox.Services.App.FeatureFlags;
@@ -83,7 +84,7 @@ public class ApplicationGuardMiddleware
     {
         if (ctx.Request.Headers.ContainsKey(AuthorizationHeaderName))
         {
-            return ctx.Request.Headers[AuthorizationHeaderName].ToArray()[0] == authorization;
+            return SecretComparer.SafeEquals(ctx.Request.Headers[AuthorizationHeaderName].ToString(), authorization);
         }
 
         if (ctx.Request.Cookies.ContainsKey(AuthorizationCookieName))

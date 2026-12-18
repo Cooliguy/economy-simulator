@@ -12,7 +12,10 @@ internal class HCaptchaJsonResponse
 public class HCaptcha
 {
     private static HttpClient client { get; } = new();
-    public static async Task<bool> IsValid(string rawIpAddress, string captchaResponse)
+    /// <summary>
+    /// Verify an hCaptcha response. The user's IP is intentionally not sent to hCaptcha (privacy).
+    /// </summary>
+    public static async Task<bool> IsValid(string captchaResponse)
     {
         try
         {
@@ -20,7 +23,6 @@ public class HCaptcha
             {
                 {"response", captchaResponse},
                 {"secret", Roblox.Configuration.HCaptchaPrivateKey},
-                // {"remoteip", rawIpAddress}, // Adding the IP causes all captcha to fail. It's also probably not great for privacy either. Makes it easier to bot though, since you wouldn't need a proxy you can share with your captcha solvers...
                 {"sitekey", Roblox.Configuration.HCaptchaPublicKey},
             });
 

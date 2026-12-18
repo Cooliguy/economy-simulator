@@ -56,7 +56,7 @@ public class Ticket : RobloxPageModel
         await OnAny();
         if (!ValidateSubjectAndBody())
             return new PageResult();
-        if (!await HCaptcha.IsValid("", hCaptchaResponse))
+        if (!await HCaptcha.IsValid(hCaptchaResponse))
         {
             errorMessage = "Captcha validation failed. Try again.";
             return new PageResult();

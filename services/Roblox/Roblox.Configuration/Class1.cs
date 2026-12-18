@@ -66,7 +66,21 @@ public static class Configuration
     public static string AssetValidationServiceAuthorization { get; set; }
     public static string BotAuthorization { get; set; }
     public static string RccAuthorization { get; set; }
-    public const string UserAgentBypassSecret = "503534DA-F2F8-4681-9B37-15EE9EAE88DC4D0FAE23-F672-4BC6-8D5F-E35A2939680DB1980985-AF9C-4B2E-B19E-67005FBAD27B";
+    /// <summary>
+    /// Signs the "uabypass1" captcha-bypass cookie (appsettings "Secrets:UserAgentBypass").
+    /// Previously hardcoded in source - the old value is public and must never be reused.
+    /// </summary>
+    public static string UserAgentBypassSecret { get; set; } = string.Empty;
+    /// <summary>
+    /// Signs the account-verification phrase cookie (appsettings "Secrets:Verification").
+    /// Previously hardcoded in source - the old value is public and must never be reused.
+    /// </summary>
+    public static string VerificationSecret { get; set; } = string.Empty;
+    /// <summary>
+    /// Only trust the Cloudflare "cf-connecting-ip" header when the site really sits behind Cloudflare
+    /// (appsettings "Privacy:TrustCloudflareHeaders"). Otherwise clients could spoof their IP.
+    /// </summary>
+    public static bool TrustCloudflareHeaders { get; set; }
     public static long PackageShirtAssetId { get; set; }
     public static long PackagePantsAssetId { get; set; }
     private static IEnumerable<long>? _SignupAssetIds { get; set; }

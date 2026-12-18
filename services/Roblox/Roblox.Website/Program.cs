@@ -31,6 +31,33 @@ Roblox.Services.Cache.Configure(configuration.GetSection("Redis").Value);
 Roblox.Metrics.RobloxInfluxDb.Configure(configuration.GetSection("InfluxDB:Website:BaseUrl").Value, configuration.GetSection("InfluxDB:Website:Authorization").Value);
 #endif
 // Config
+// ---------------------------------------------------------------------------------------------------------------
+// Secrets (Retro Economy: Redux hardening). The site refuses to start with a missing, short or known-public secret:
+// several old checks compared against these values with "==", so an unset value used to let requests through.
+// Generate values with e.g. `openssl rand -base64 48`.
+// ---------------------------------------------------------------------------------------------------------------
+var knownPublicSecrets = new HashSet<string>
+{
+    // These were hardcoded in the original public source code and must never be used.
+    "503534DA-F2F8-4681-9B37-15EE9EAE88DC4D0FAE23-F672-4BC6-8D5F-E35A2939680DB1980985-AF9C-4B2E-B19E-67005FBAD27B",
+    "5FA10C5C-8179-4E76-BF60-8E3CF9786C3C360F5313-2C0D-4A22-BCB6-6C47CF6683449267E62C-605B-4FB0-848B-FA48ECC4F581",
+};
+string RequireSecret(string key)
+{
+    var value = configuration.GetSection(key).Value;
+    if (string.IsNullOrWhiteSpace(value) || value.Length < 32 || knownPublicSecrets.Contains(value) ||
+        value.Contains("CHANGE_ME", StringComparison.OrdinalIgnoreCase))
+    {
+        throw new Exception(
+            $"appsettings.json: \"{key}\" must be set to a unique random secret of at least 32 characters (see appsettings.example.json).");
+    }
+    return value;
+}
+Roblox.Configuration.UserAgentBypassSecret = RequireSecret("Secrets:UserAgentBypass");
+Roblox.Configuration.VerificationSecret = RequireSecret("Secrets:Verification");
+Roblox.Libraries.Security.IpHasher.Configure(RequireSecret("Privacy:IpHashKey"));
+Roblox.Configuration.TrustCloudflareHeaders = configuration.GetValue("Privacy:TrustCloudflareHeaders", false);
+
 Roblox.Configuration.CdnBaseUrl = configuration.GetSection("CdnBaseUrl").Value;
 Roblox.Configuration.AssetDirectory = configuration.GetSection("Directories:Asset").Value;
 Roblox.Configuration.StorageDirectory = configuration.GetSection("Directories:Storage").Value;
@@ -44,15 +71,14 @@ Roblox.Configuration.EconomyChatBundleDirectory = configuration.GetSection("Dire
 Roblox.Configuration.BaseUrl = configuration.GetSection("BaseUrl").Value;
 Roblox.Configuration.HCaptchaPublicKey = configuration.GetSection("HCaptcha:Public").Value;
 Roblox.Configuration.HCaptchaPrivateKey = configuration.GetSection("HCaptcha:Private").Value;
-Roblox.Configuration.GameServerAuthorization = configuration.GetSection("GameServerAuthorization").Value;
+Roblox.Configuration.GameServerAuthorization = RequireSecret("GameServerAuthorization");
 Roblox.Configuration.BotAuthorization = configuration.GetSection("BotAuthorization").Value;
 IConfiguration gameServerConfig = new ConfigurationBuilder().AddJsonFile("game-servers.json").Build();
 Roblox.Configuration.GameServerIpAddresses = gameServerConfig.GetSection("GameServers").Get<IEnumerable<GameServerConfigEntry>>();
-Roblox.Configuration.RccAuthorization = configuration.GetSection("RccAuthorization").Value;
+Roblox.Configuration.RccAuthorization = RequireSecret("RccAuthorization");
 Roblox.Configuration.AssetValidationServiceUrl =
     configuration.GetSection("AssetValidation:BaseUrl").Value;
-Roblox.Configuration.AssetValidationServiceAuthorization =
-    configuration.GetSection("AssetValidation:Authorization").Value;
+Roblox.Configuration.AssetValidationServiceAuthorization = RequireSecret("AssetValidation:Authorization");
 Roblox.Services.GameServerService.Configure(string.Join(Guid.NewGuid().ToString(), new int [16].Select(_ => Guid.NewGuid().ToString()))); // More TODO: If we every load balance, this will break
 Roblox.Configuration.PackageShirtAssetId = long.Parse(configuration.GetSection("PackageShirtAssetId").Value);
 Roblox.Configuration.PackagePantsAssetId = long.Parse(configuration.GetSection("PackagePantsAssetId").Value);
@@ -147,11 +173,14 @@ app.UseRobloxPlayerCorsMiddleware(); // cors varies depending on authentication 
 
 app.UseRobloxCsrfMiddleware();
 app.UseApplicationGuardMiddleware();
-Roblox.Website.Middleware.ApplicationGuardMiddleware.Configure(configuration.GetSection("Authorization").Value);
+Roblox.Website.Middleware.ApplicationGuardMiddleware.Configure(RequireSecret("Authorization"));
 Roblox.Website.Middleware.CsrfMiddleware.Configure(Guid.NewGuid().ToString() + Guid.NewGuid().ToString() + Guid.NewGuid().ToString()); // TODO: This would break if we ever load balance
 
+#if DEBUG
+// API explorer is a development tool only - don't publish the full API surface in production.
 app.UseSwagger();
 app.UseSwaggerUI();
+#endif
 
 app.UseMiddleware<FrontendProxyMiddleware>();
 app.UseRobloxLoggingMiddleware();
@@ -160,7 +189,7 @@ app.UseExceptionHandler("/error");
 // await CommandHandler.Configure("ws://localhost:3189", "hello world of deving 1234");
 CommandHandler.Configure(configuration.GetSection("Render:BaseUrl").Value, configuration.GetSection("Render:Authorization").Value);
 
-SessionMiddleware.Configure(configuration.GetSection("Jwt:Sessions").Value);
+SessionMiddleware.Configure(RequireSecret("Jwt:Sessions"));
 app.UseTimerMiddleware(); // Must always be last
 
 Task.Run(async () =>

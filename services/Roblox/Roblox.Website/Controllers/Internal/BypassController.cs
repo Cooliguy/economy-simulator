@@ -1,3 +1,4 @@
+using Roblox.Libraries.Security;
 using System.ComponentModel.DataAnnotations;
 using System.Security.Cryptography;
 using System.Text;
@@ -91,7 +92,8 @@ namespace Roblox.Website.Controllers
         private bool IsRcc()
         {
             var rccAccessKey = Request.Headers.ContainsKey("accesskey") ? Request.Headers["accesskey"].ToString() : null;
-            var isRcc = rccAccessKey == Configuration.RccAuthorization;
+            // Fails closed: an unset RccAuthorization never matches (it used to match a missing header).
+            var isRcc = SecretComparer.SafeEquals(rccAccessKey, Configuration.RccAuthorization);
             return isRcc;
         }
 
@@ -118,7 +120,7 @@ namespace Roblox.Website.Controllers
             if (Services.Cache.distributed.StringGetMemory(invalidIdKey) != null)
                 throw new RobloxException(400, 0, "Asset is invalid or does not exist");
             
-            var isBotRequest = Request.Headers["bot-auth"].ToString() == Roblox.Configuration.BotAuthorization;
+            var isBotRequest = SecretComparer.SafeEquals(Request.Headers["bot-auth"].ToString(), Roblox.Configuration.BotAuthorization);
             var isLoggedIn = userSession != null;
             var encryptionEnabled = !isBotRequest; // bots can't handle encryption :(
 #if DEBUG == false
@@ -591,10 +593,11 @@ namespace Roblox.Website.Controllers
 
         private void CheckServerAuth(string auth)
         {
-            if (auth != Configuration.GameServerAuthorization)
+            if (!SecretComparer.SafeEquals(auth, Configuration.GameServerAuthorization))
             {
+                // Only the IP hash is recorded - raw IPs are never stored (see IpHasher).
                 Roblox.Metrics.GameMetrics.ReportRccAuthorizationFailure(HttpContext.Request.GetEncodedUrl(),
-                    auth, GetRequesterIpRaw(HttpContext));
+                    GetIP());
                 throw new BadRequestException();
             }
         }
@@ -673,8 +676,8 @@ namespace Roblox.Website.Controllers
                 if (ticketData.userId != request.expectedUserId)
                 {
                     // Either bug or someone broke into RCC
-                    Roblox.Metrics.GameMetrics.ReportTicketErrorUserIdNotMatchingTicket(request.ticket,
-                        ticketData.userId, request.expectedUserId);
+                    Roblox.Metrics.GameMetrics.ReportTicketErrorUserIdNotMatchingTicket(ticketData.userId,
+                        request.expectedUserId);
                     throw new Exception("Ticket userId does not match expected userId");
                 }
                 // From TS: it is possible for a client to spoof username or appearance to be empty string, 
@@ -814,7 +817,7 @@ namespace Roblox.Website.Controllers
         private void ValidateBotAuthorization()
         {
 #if DEBUG == false
-	        if (Request.Headers["bot-auth"].ToString() != Roblox.Configuration.BotAuthorization)
+	        if (!SecretComparer.SafeEquals(Request.Headers["bot-auth"].ToString(), Roblox.Configuration.BotAuthorization))
 	        {
 		        throw new Exception("Internal");
 	        }

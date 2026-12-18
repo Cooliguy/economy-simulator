@@ -3,3 +3,5 @@ Properties
 appsettings.json
 appsettings.*.json
 game-servers.json
+!appsettings.example.json
+!game-servers.example.json

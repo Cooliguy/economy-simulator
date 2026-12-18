@@ -1679,7 +1679,7 @@ Thank you for your understanding,
         };
     }
 
-    [HttpGet("lottery/get-users-eligible")]
+    [HttpGet("lottery/get-users-eligible"), StaffFilter(Access.RunLottery)]
     public async Task<IEnumerable<UserLotteryEntry>> GetEligibleLotteryUsers()
     {
         var eligibleUsers = await db.QueryAsync<UserLotteryEntry>(
@@ -1692,7 +1692,7 @@ Thank you for your understanding,
         return eligibleUsers;
     }
 
-    [HttpGet("lottery/get-items")]
+    [HttpGet("lottery/get-items"), StaffFilter(Access.RunLottery)]
     public async Task<IEnumerable<LotteryItemEntry>> GetLotteryItems()
     {
         var eligibleItems = await db.QueryAsync<LotteryItemEntry>("SELECT a.name, a.id as assetId, a.recent_average_price as recentAveragePrice, u.id as userId, u.online_at as onlineAt, u.username, ua.id as userAssetId FROM user_asset ua INNER JOIN \"user\" u on u.id = ua.user_id INNER JOIN \"asset\" a ON a.id = ua.asset_id WHERE u.id != 1 AND u.online_at <= :time AND (a.is_limited OR a.is_limited_unique) AND NOT a.is_for_sale AND u.status = :status ORDER BY u.online_at LIMIT 1000", new
@@ -2589,7 +2589,8 @@ Thank you for your understanding,
             sortColumn = allowedGroupSortColumns[0];
         }
 
-        if (sortOrder is not "asc" or "desc")
+        // Note the parentheses: `is not "asc" or "desc"` parses as `(is not "asc") or "desc"` and rejected "desc".
+        if (sortOrder is not ("asc" or "desc"))
         {
             sortOrder = "asc";
         }
