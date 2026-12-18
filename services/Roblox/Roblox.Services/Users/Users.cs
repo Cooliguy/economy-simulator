@@ -553,6 +553,16 @@ public class UsersService : ServiceBase, IService
         }
     }
 
+    /// <summary>
+    /// Drop the cached account info for a user, so a ban/unban/status change applies on their next request
+    /// instead of after the cache's 30 second TTL.
+    /// </summary>
+    public static void InvalidateUserInfo(long userId)
+    {
+        using var s = ServiceProvider.GetOrCreate<GetUserByIdCache>();
+        s.Remove(userId);
+    }
+
     private static string redisKeyPrefix = "sess:v1:";
 
     /// <summary>
@@ -969,6 +979,10 @@ public class UsersService : ServiceBase, IService
                     password = hasher.Hash(password),
                     id = userId,
                 });
+                // Keep the id sequence ahead of explicitly chosen ids, otherwise the next normal signup
+                // would get the same id and fail with a duplicate key error.
+                await db.ExecuteAsync(
+                    "SELECT setval(pg_get_serial_sequence('\"user\"', 'id'), GREATEST((SELECT MAX(id) FROM \"user\"), 1))");
             }
             else
             {
@@ -990,23 +1004,27 @@ public class UsersService : ServiceBase, IService
                 inventory_privacy = InventoryPrivacy.AllUsers,
                 trade_privacy = GeneralPrivacy.All,
             });
-            // Balance
+            // Balance. Retro Economy: Redux - new accounts get a Tix welcome bonus; Rebux only come from staff/events.
+            var signupTix = Configuration.Economy.SignupTix;
             await InsertAsync("user_economy", "user_id", new
             {
                 user_id = userId,
-                balance_tickets = 0,
-                balance_robux = 100,
+                balance_tickets = signupTix,
+                balance_robux = 0,
             });
 
             // First transaction
-            await InsertAsync("user_transaction", new
+            if (signupTix > 0)
             {
-                amount = 100,
-                type = PurchaseType.BuildersClubStipend,
-                currency_type = 1,
-                user_id_one = userId,
-                user_id_two = 1,
-            });
+                await InsertAsync("user_transaction", new
+                {
+                    amount = signupTix,
+                    type = PurchaseType.BuildersClubStipend,
+                    currency_type = CurrencyType.Tickets,
+                    user_id_one = userId,
+                    user_id_two = 1,
+                });
+            }
 
             // Default avatar
             await InsertAsync("user_avatar", "user_id", new

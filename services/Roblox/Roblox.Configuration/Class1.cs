@@ -25,6 +25,8 @@ public class EconomyConfiguration
 {
     /// <summary>Tix granted once per day for visiting the site. 0 disables it.</summary>
     public long DailyTix { get; set; } = 10;
+    /// <summary>Welcome bonus for new accounts (the original code gave 100 Robux).</summary>
+    public long SignupTix { get; set; } = 100;
     /// <summary>Tix earned per full minute spent connected to a live game server.</summary>
     public long PlaytimeTixPerMinute { get; set; } = 2;
     /// <summary>Sessions shorter than this many minutes earn nothing (discourages join/leave farming).</summary>

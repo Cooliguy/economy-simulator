@@ -254,13 +254,34 @@ public static class TextFilter
         }
 
         // 2. Whole words: split on anything that isn't a letter, skipping allow-listed words.
-        foreach (var rawWord in WordSplitter.Split(normalized))
+        //    Runs of single letters ("f u c k", "k-y-s") are also joined back into one word, so spacing a
+        //    word out doesn't get around the whole-word lists. Real words are never joined, so "a big fan"
+        //    or "go to class" are unaffected.
+        TextFilterResult? CheckWord(string word)
         {
-            if (rawWord.Length == 0 || l.Allow.Contains(rawWord)) continue;
-            var s = FirstMatch(l.WholeWordSlurs, true, rawWord);
+            if (word.Length == 0 || l.Allow.Contains(word)) return null;
+            var s = FirstMatch(l.WholeWordSlurs, true, word);
             if (s != null) return Hit(TextFilterCategory.Slur, s);
-            var p = FirstMatch(l.Profanity, true, rawWord);
+            var p = FirstMatch(l.Profanity, true, word);
             if (p != null) return Hit(TextFilterCategory.Profanity, p);
+            return null;
+        }
+        var spelledOut = new StringBuilder();
+        foreach (var rawWord in WordSplitter.Split(normalized).Append(string.Empty))
+        {
+            if (rawWord.Length == 1)
+            {
+                spelledOut.Append(rawWord);
+                continue;
+            }
+            if (spelledOut.Length > 1)
+            {
+                var joined = CheckWord(spelledOut.ToString());
+                if (joined != null) return joined;
+            }
+            spelledOut.Clear();
+            var hit = CheckWord(rawWord);
+            if (hit != null) return hit;
         }
 
         // 3. Identifiers have no word boundaries ("xXbadwordXx"), so longer terms are also searched as substrings.

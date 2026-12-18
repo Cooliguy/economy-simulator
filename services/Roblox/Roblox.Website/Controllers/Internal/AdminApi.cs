@@ -754,6 +754,7 @@ public class AdminApiController : ControllerBase
             st = AccountStatus.Ok,
             id = request.userId,
         });
+        Roblox.Services.UsersService.InvalidateUserInfo(request.userId);
         // log
         await db.ExecuteAsync("INSERT INTO moderation_unban (user_id, actor_id) VALUES (:user_id, :actor_id)", new
         {
@@ -800,6 +801,7 @@ public class AdminApiController : ControllerBase
             st =  doesExpire ? AccountStatus.Suppressed : AccountStatus.Deleted,
             id = request.userId,
         });
+        Roblox.Services.UsersService.InvalidateUserInfo(request.userId);
         // take all limited items off sale
         await db.ExecuteAsync("UPDATE user_asset SET price = 0 WHERE price != 0 AND user_id = :user_id", new
         {
@@ -874,6 +876,7 @@ public class AdminApiController : ControllerBase
             id = request.userId,
             status = AccountStatus.MustValidateEmail,
         });
+        Roblox.Services.UsersService.InvalidateUserInfo(request.userId);
     }
 
     [HttpPost("user/regenerate-avatar"), StaffFilter(Access.RegenerateAvatar)]

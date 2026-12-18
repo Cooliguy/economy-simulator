@@ -33,6 +33,8 @@ public class TextFilterTest
     [InlineData("good night everyone")]
     [InlineData("the therapist said it was a grape")]
     [InlineData("Montenegro is lovely")]
+    [InlineData("I am a big fan of the u.s.a. map")]
+    [InlineData("press a b c to jump")]
     [InlineData("")]
     public void AllowsNormalText(string text)
     {
@@ -46,6 +48,9 @@ public class TextFilterTest
     [InlineData("sh1t game")]
     [InlineData("this is bullshit")]
     [InlineData("you ass")]
+    [InlineData("f u c k this")] // spelled out letter by letter
+    [InlineData("s-h-i-t game")]
+    [InlineData("just k y s")]
     public void BlocksProfanity(string text, bool expectBlocked = true)
     {
         Assert.Equal(expectBlocked, !TextFilter.Check(text).IsAllowed);

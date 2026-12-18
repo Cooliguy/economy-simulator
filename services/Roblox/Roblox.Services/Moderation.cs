@@ -255,6 +255,7 @@ public class ModerationService : ServiceBase, IService
                         deleted = (int)AccountStatus.Deleted,
                         poisoned = (int)AccountStatus.Poisoned,
                     });
+                UsersService.InvalidateUserInfo(appellant.Value);
             }
             return appellant.Value;
         });
