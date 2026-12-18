@@ -19,6 +19,11 @@
     </ItemGroup>
 
     <ItemGroup>
+      <!-- The character model (from services/rer-client/assets/models/r6_rigged.fbx), shared with the game app. -->
+      <EmbeddedResource Include="..\..\rer-client\src\renderer\common\character-mesh.json" LogicalName="character-mesh.json" />
+    </ItemGroup>
+
+    <ItemGroup>
       <ProjectReference Include="..\Roblox.Cache\Roblox.Cache.csproj" />
       <ProjectReference Include="..\Roblox.Configuration\Roblox.Configuration.csproj" />
       <ProjectReference Include="..\Roblox.Dto\Roblox.Dto.csproj" />

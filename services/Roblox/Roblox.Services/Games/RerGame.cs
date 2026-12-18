@@ -140,8 +140,20 @@ public class RerGameService : ServiceBase, IService
     /// Draw the avatars that have no picture yet (for example those saved while the old Roblox renderer, which this
     /// site does not run, was still used). A few at a time; returns how many were drawn.
     /// </summary>
+    /// <summary>Bump when avatar pictures look different, so every avatar is drawn again once.</summary>
+    public const string AvatarPictureVersion = "model-mesh-1";
+
     public async Task<int> RedrawMissingAvatars(int limit = 25)
     {
+        var drawnWith = await db.QuerySingleOrDefaultAsync<string?>("SELECT value FROM rer_setting WHERE key = 'avatar_picture_version'");
+        if (drawnWith != AvatarPictureVersion)
+        {
+            // Older pictures (another look): forget them, so they are drawn again below.
+            await db.ExecuteAsync("UPDATE user_avatar SET thumbnail_url = NULL, headshot_thumbnail_url = NULL");
+            await db.ExecuteAsync(
+                "INSERT INTO rer_setting (key, value, updated_at) VALUES ('avatar_picture_version', :v, now()) ON CONFLICT (key) DO UPDATE SET value = :v, updated_at = now()",
+                new { v = AvatarPictureVersion });
+        }
         var users = (await db.QueryAsync<long>(
             "SELECT user_id FROM user_avatar WHERE thumbnail_url IS NULL OR headshot_thumbnail_url IS NULL ORDER BY user_id LIMIT :limit",
             new { limit })).ToList();

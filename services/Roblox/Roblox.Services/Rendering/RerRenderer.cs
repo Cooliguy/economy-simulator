@@ -82,39 +82,90 @@ public static class RerRenderer
     /// <summary>The full-body picture (420 x 420) and the headshot (150 x 150), as PNG bytes.</summary>
     public static (byte[] thumbnail, byte[] headshot) RenderAvatar(AvatarLook look)
     {
-        var scene = BuildCharacter(look);
-        var cam = Camera(yawDegrees: 22, pitchDegrees: 12);
-        var thumb = Draw(scene, cam, 420, Bounds(scene, cam, null), transparent: true);
-        var head = scene.Where(s => s.face != null).ToList();
-        var headshot = Draw(scene, cam, 150, Bounds(head, cam, 0.2f), transparent: true);
-        return (thumb, headshot);
-    }
-
-    private static Vector3 ParseColor(string? hex, Vector3 fallback)
-    {
-        if (hex == null || hex.Length != 7 || hex[0] != '#') return fallback;
+        var pieces = BuildCharacter(look);
         try
         {
-            var v = Convert.ToInt32(hex.Substring(1), 16);
-            return new Vector3(((v >> 16) & 255) / 255f, ((v >> 8) & 255) / 255f, (v & 255) / 255f);
+            var cam = Camera(yawDegrees: 22, pitchDegrees: 12);
+            var thumb = RasterAvatar(pieces, cam, 420, MeshBounds(pieces, cam, 0.06f));
+            var headshot = RasterAvatar(pieces, cam, 150, MeshBounds(pieces.Where(p => p.isHead), cam, 0.12f));
+            return (thumb, headshot);
         }
-        catch (FormatException)
+        finally
         {
-            return fallback;
+            foreach (var t in pieces.Select(p => p.template).Where(t => t != null).Distinct()) t!.Dispose();
         }
     }
 
-    private static Rgba32 ToRgba(Vector3 c) => new((byte)(c.X * 255), (byte)(c.Y * 255), (byte)(c.Z * 255), 255);
+    // ----- the character model: the same mesh the game app draws (services/rer-client, from r6_rigged.fbx) -----
 
-    private static List<Solid> BuildCharacter(AvatarLook look)
+    private sealed class ModelPart
+    {
+        public Vector3[] position = Array.Empty<Vector3>();
+        public Vector3[] normal = Array.Empty<Vector3>();
+        public Vector2[]? uv;
+        public int[] index = Array.Empty<int>();
+        public Vector3 min, max; // bounds in part space
+        public Vector2 faceU, faceV; // head only: texture u = faceU.X * x + faceU.Y, v = faceV.X * y + faceV.Y
+    }
+
+    private static readonly Lazy<Dictionary<string, ModelPart>> Model = new(LoadModel);
+
+    private static Dictionary<string, ModelPart> LoadModel()
+    {
+        using var stream = typeof(RerRenderer).Assembly.GetManifestResourceStream("character-mesh.json")
+                           ?? throw new InvalidOperationException("character-mesh.json is not built into Roblox.Services");
+        using var doc = JsonDocument.Parse(stream);
+        var result = new Dictionary<string, ModelPart>();
+        foreach (var prop in doc.RootElement.GetProperty("parts").EnumerateObject())
+        {
+            float[] Floats(string key) => prop.Value.GetProperty(key).EnumerateArray().Select(e => e.GetSingle()).ToArray();
+            var pos = Floats("position");
+            var nrm = Floats("normal");
+            var part = new ModelPart
+            {
+                position = Enumerable.Range(0, pos.Length / 3).Select(i => new Vector3(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2])).ToArray(),
+                normal = Enumerable.Range(0, nrm.Length / 3).Select(i => new Vector3(nrm[i * 3], nrm[i * 3 + 1], nrm[i * 3 + 2])).ToArray(),
+                index = prop.Value.GetProperty("index").EnumerateArray().Select(e => e.GetInt32()).ToArray(),
+            };
+            if (prop.Value.TryGetProperty("uv", out _))
+            {
+                var uv = Floats("uv");
+                part.uv = Enumerable.Range(0, uv.Length / 2).Select(i => new Vector2(uv[i * 2], uv[i * 2 + 1])).ToArray();
+            }
+            if (prop.Value.TryGetProperty("faceMap", out var fm))
+            {
+                var u = fm.GetProperty("u").EnumerateArray().Select(e => e.GetSingle()).ToArray();
+                var v = fm.GetProperty("v").EnumerateArray().Select(e => e.GetSingle()).ToArray();
+                part.faceU = new Vector2(u[0], u[1]);
+                part.faceV = new Vector2(v[0], v[1]);
+            }
+            part.min = part.position.Aggregate(new Vector3(float.MaxValue), Vector3.Min);
+            part.max = part.position.Aggregate(new Vector3(float.MinValue), Vector3.Max);
+            result[prop.Name] = part;
+        }
+        return result;
+    }
+
+    private sealed class Piece
+    {
+        public ModelPart model = new();
+        public Vector3 offset; // where the part's joint sits, in body units (the torso is 2 x 2 x 1)
+        public Vector3 color;
+        public Image<Rgba32>? template;
+        public Dictionary<string, int[]>? panels;
+        public bool isHead;
+        public Func<float, float, Vector4?>? face; // head: picture coordinates (u, v) -> colour with alpha
+    }
+
+    private static List<Piece> BuildCharacter(AvatarLook look)
     {
         Vector3 C(string key, string def) => ParseColor(look.colors.GetValueOrDefault(key), ParseColor(def, Vector3.One));
-        var head = C("head", "#f5cd30");
-        var torso = C("torso", "#0d69ac");
-        var leftArm = C("leftArm", "#f5cd30");
-        var rightArm = C("rightArm", "#f5cd30");
-        var leftLeg = C("leftLeg", "#a4bd47");
-        var rightLeg = C("rightLeg", "#a4bd47");
+        var head = C("head", "#f2c79b");
+        var torso = C("torso", "#3d7fd9");
+        var leftArm = C("leftArm", "#f2c79b");
+        var rightArm = C("rightArm", "#f2c79b");
+        var leftLeg = C("leftLeg", "#33415c");
+        var rightLeg = C("rightLeg", "#33415c");
 
         // Clothing: the torso and arms share one texture, the legs another (like the game app).
         Image<Rgba32>? upper = null, lower = null;
@@ -136,40 +187,166 @@ public static class RerRenderer
             BlendTemplate(lower, look.pants, null);
         }
 
-        Solid Part(Vector3 center, Vector3 size, Vector3 color, Image<Rgba32>? tex, Dictionary<string, int[]> panels) => new()
-        {
-            shape = Shape.Box,
-            min = center - size / 2,
-            max = center + size / 2,
-            half = size / 2,
-            toLocal = Matrix4x4.CreateTranslation(-center),
-            color = color,
-            template = tex,
-            panels = panels,
-        };
-
+        var m = Model.Value;
         var faceImage = look.face;
-        var headSolid = new Solid
+        // Joints as in the game app: hips at 2, shoulders at 4; the figure faces -Z, its left side is at -X.
+        return new List<Piece>
         {
-            shape = Shape.Cylinder,
-            min = new Vector3(-0.6f, 4.0f, -0.6f),
-            max = new Vector3(0.6f, 5.2f, 0.6f),
-            half = new Vector3(0.6f, 0.6f, 0.6f),
-            toLocal = Matrix4x4.CreateTranslation(0, -4.6f, 0),
-            color = head,
-            face = faceImage != null ? (u, v) => Sample(faceImage, u, v) : DefaultFace,
-        };
-
-        return new List<Solid>
-        {
-            Part(new Vector3(0, 3, 0), new Vector3(2, 2, 1), torso, upper, TorsoPanels),
-            Part(new Vector3(1.5f, 3, 0), new Vector3(1, 2, 1), rightArm, upper, RightLimbPanels),
-            Part(new Vector3(-1.5f, 3, 0), new Vector3(1, 2, 1), leftArm, upper, LeftLimbPanels),
-            Part(new Vector3(0.5f, 1, 0), new Vector3(1, 2, 1), rightLeg, lower, RightLimbPanels),
-            Part(new Vector3(-0.5f, 1, 0), new Vector3(1, 2, 1), leftLeg, lower, LeftLimbPanels),
-            headSolid,
+            new() { model = m["torso"], offset = new Vector3(0, 2, 0), color = torso, template = upper, panels = TorsoPanels },
+            new() { model = m["rightArm"], offset = new Vector3(1.5f, 4, 0), color = rightArm, template = upper, panels = RightLimbPanels },
+            new() { model = m["leftArm"], offset = new Vector3(-1.5f, 4, 0), color = leftArm, template = upper, panels = LeftLimbPanels },
+            new() { model = m["rightLeg"], offset = new Vector3(0.5f, 2, 0), color = rightLeg, template = lower, panels = RightLimbPanels },
+            new() { model = m["leftLeg"], offset = new Vector3(-0.5f, 2, 0), color = leftLeg, template = lower, panels = LeftLimbPanels },
+            new()
+            {
+                model = m["head"], offset = new Vector3(0, 4, 0), color = head, isHead = true,
+                face = faceImage != null ? (u, v) => Sample(faceImage, u, v) : DefaultFace,
+            },
         };
     }
+
+    private static (Vector2 min, Vector2 max) MeshBounds(IEnumerable<Piece> pieces, Cam cam, float margin)
+    {
+        var min = new Vector2(float.MaxValue);
+        var max = new Vector2(float.MinValue);
+        foreach (var p in pieces)
+        foreach (var v in p.model.position)
+        {
+            var w = v + p.offset;
+            var s = new Vector2(Vector3.Dot(w, cam.right), Vector3.Dot(w, cam.up));
+            min = Vector2.Min(min, s);
+            max = Vector2.Max(max, s);
+        }
+        var size = max - min;
+        var side = Math.Max(size.X, size.Y) * (1 + 2 * margin); // square, centred
+        var mid = (min + max) / 2;
+        return (mid - new Vector2(side / 2), mid + new Vector2(side / 2));
+    }
+
+    /// <summary>Draw the character's triangles with a depth buffer (3x size, then scaled down for smooth edges).</summary>
+    private static byte[] RasterAvatar(List<Piece> pieces, Cam cam, int size, (Vector2 min, Vector2 max) view)
+    {
+        const int ss = 3;
+        var n = size * ss;
+        var scale = Math.Max(view.max.X - view.min.X, view.max.Y - view.min.Y) / n;
+        var centre = (view.min + view.max) / 2;
+        var light = Vector3.Normalize(new Vector3(0.45f, 0.8f, -0.55f));
+        var depth = new float[n * n];
+        Array.Fill(depth, float.MaxValue);
+        var pixels = new Rgba32[n * n];
+
+        foreach (var piece in pieces)
+        {
+            var m = piece.model;
+            var screen = m.position.Select(v =>
+            {
+                var w = v + piece.offset;
+                return new Vector3(
+                    (Vector3.Dot(w, cam.right) - centre.X) / scale + n / 2f,
+                    n / 2f - (Vector3.Dot(w, cam.up) - centre.Y) / scale,
+                    Vector3.Dot(w, cam.forward));
+            }).ToArray();
+            for (var t = 0; t + 2 < m.index.Length; t += 3)
+            {
+                int i0 = m.index[t], i1 = m.index[t + 1], i2 = m.index[t + 2];
+                Vector3 a = screen[i0], b = screen[i1], c = screen[i2];
+                var area = (b.X - a.X) * (c.Y - a.Y) - (b.Y - a.Y) * (c.X - a.X);
+                if (MathF.Abs(area) < 1e-6f) continue;
+                // which side of the part this triangle faces (for the clothing template), as the game app decides
+                var geo = Vector3.Cross(m.position[i1] - m.position[i0], m.position[i2] - m.position[i0]);
+                if (Vector3.Dot(geo, cam.forward) > 0) continue; // facing away
+                var side = SideOf(geo);
+                int x0 = Math.Max(0, (int)MathF.Floor(Math.Min(a.X, Math.Min(b.X, c.X))));
+                int x1 = Math.Min(n - 1, (int)MathF.Ceiling(Math.Max(a.X, Math.Max(b.X, c.X))));
+                int y0 = Math.Max(0, (int)MathF.Floor(Math.Min(a.Y, Math.Min(b.Y, c.Y))));
+                int y1 = Math.Min(n - 1, (int)MathF.Ceiling(Math.Max(a.Y, Math.Max(b.Y, c.Y))));
+                for (var py = y0; py <= y1; py++)
+                for (var px = x0; px <= x1; px++)
+                {
+                    float x = px + 0.5f, y = py + 0.5f;
+                    var w0 = ((b.X - x) * (c.Y - y) - (b.Y - y) * (c.X - x)) / area;
+                    var w1 = ((c.X - x) * (a.Y - y) - (c.Y - y) * (a.X - x)) / area;
+                    var w2 = 1 - w0 - w1;
+                    if (w0 < -1e-4f || w1 < -1e-4f || w2 < -1e-4f) continue;
+                    var z = w0 * a.Z + w1 * b.Z + w2 * c.Z;
+                    var k = py * n + px;
+                    if (z >= depth[k]) continue;
+                    depth[k] = z;
+                    var local = w0 * m.position[i0] + w1 * m.position[i1] + w2 * m.position[i2];
+                    var normal = Vector3.Normalize(w0 * m.normal[i0] + w1 * m.normal[i1] + w2 * m.normal[i2]);
+                    var colour = piece.color;
+                    if (piece.template != null && piece.panels != null)
+                        colour = TemplateColour(piece, side, local);
+                    if (piece.isHead && m.uv != null && piece.face != null)
+                    {
+                        // the model's texture coordinates, back to head units, then to the face picture
+                        var uv = w0 * m.uv[i0] + w1 * m.uv[i1] + w2 * m.uv[i2];
+                        var hx = (uv.X - m.faceU.Y) / m.faceU.X;
+                        var hy = (uv.Y - m.faceV.Y) / m.faceV.X;
+                        var f = piece.face((0.6f - hx) / 1.2f, (1.1f - hy) / 1.2f);
+                        if (f != null) colour = Vector3.Lerp(colour, new Vector3(f.Value.X, f.Value.Y, f.Value.Z), f.Value.W);
+                    }
+                    var lit = 0.58f + 0.42f * Math.Max(0, Vector3.Dot(normal, light));
+                    var o = colour * lit;
+                    pixels[k] = new Rgba32((byte)Math.Clamp(o.X * 255, 0, 255), (byte)Math.Clamp(o.Y * 255, 0, 255), (byte)Math.Clamp(o.Z * 255, 0, 255), 255);
+                }
+            }
+        }
+
+        using var img = Image.LoadPixelData<Rgba32>(pixels, n, n);
+        img.Mutate(c => c.Resize(new ResizeOptions { Size = new Size(size, size), Sampler = KnownResamplers.Box, PremultiplyAlpha = true }));
+        using var ms = new MemoryStream();
+        img.SaveAsPng(ms);
+        return ms.ToArray();
+    }
+
+    private static string SideOf(Vector3 n)
+    {
+        float ax = MathF.Abs(n.X), ay = MathF.Abs(n.Y), az = MathF.Abs(n.Z);
+        if (ax >= ay && ax >= az) return n.X > 0 ? "+x" : "-x";
+        if (ay >= az) return n.Y > 0 ? "+y" : "-y";
+        return n.Z > 0 ? "+z" : "-z";
+    }
+
+    private static Vector3 TemplateColour(Piece piece, string side, Vector3 local)
+    {
+        var m = piece.model;
+        var size = m.max - m.min;
+        var fx = (local.X - m.min.X) / size.X;
+        var fy = (local.Y - m.min.Y) / size.Y;
+        var fz = (local.Z - m.min.Z) / size.Z;
+        float px, py;
+        switch (side)
+        {
+            case "-z": px = 1 - fx; py = 1 - fy; break;
+            case "+z": px = fx; py = 1 - fy; break;
+            case "+x": px = 1 - fz; py = 1 - fy; break;
+            case "-x": px = fz; py = 1 - fy; break;
+            case "+y": px = 1 - fx; py = 1 - fz; break;
+            default: px = 1 - fx; py = fz; break;
+        }
+        var r = piece.panels![side];
+        var x = (int)(r[0] + 0.5f + Math.Clamp(px, 0, 1) * (r[2] - 1));
+        var y = (int)(r[1] + 0.5f + Math.Clamp(py, 0, 1) * (r[3] - 1));
+        var p = piece.template![Math.Min(x, TemplateW - 1), Math.Min(y, TemplateH - 1)];
+        return new Vector3(p.R / 255f, p.G / 255f, p.B / 255f);
+    }
+
+    private static Vector3 ParseColor(string? hex, Vector3 fallback)
+    {
+        if (hex == null || hex.Length != 7 || hex[0] != '#') return fallback;
+        try
+        {
+            var v = Convert.ToInt32(hex.Substring(1), 16);
+            return new Vector3(((v >> 16) & 255) / 255f, ((v >> 8) & 255) / 255f, (v & 255) / 255f);
+        }
+        catch (FormatException)
+        {
+            return fallback;
+        }
+    }
+
+    private static Rgba32 ToRgba(Vector3 c) => new((byte)(c.X * 255), (byte)(c.Y * 255), (byte)(c.Z * 255), 255);
 
     private static void Fill(Image<Rgba32> img, int[] area, Vector3 color)
     {
