@@ -1,6 +1,6 @@
 # Tests the RE:R engine, game server and game app, and builds the Windows installer for the app.
 # The installer is attached to the run as an artifact (Actions > this run > Artifacts).
-# Pushing a tag like v1.0.1 also publishes a GitHub Release with the installer (RE-R-Setup.exe, a fixed name so
+# Publishing a release (or pushing a tag like v1.0.1) also publishes a GitHub Release with the installer (RE-R-Setup.exe, a fixed name so
 # https://github.com/<owner>/<repo>/releases/latest/download/RE-R-Setup.exe always points at the newest one),
 # app.js and the full source.
 name: RE:R game
@@ -19,6 +19,8 @@ on:
       - 'services/rer-engine/**'
       - 'services/rer-game-server/**'
       - 'services/rer-client/**'
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -89,4 +91,9 @@ jobs:
 
           The full source code is attached below as zip / tar.gz.
           NOTES
-          gh release create "$TAG" RE-R-Setup.exe app.js --title "RE:R $TAG" --notes-file notes.md --target "$GITHUB_SHA"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" RE-R-Setup.exe app.js --clobber
+            gh release edit "$TAG" --notes-file notes.md
+          else
+            gh release create "$TAG" RE-R-Setup.exe app.js --title "RE:R $TAG" --notes-file notes.md --target "$GITHUB_SHA"
+          fi
