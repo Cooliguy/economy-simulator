@@ -26,6 +26,8 @@ const S = Object.freeze({
 	HEALTH: 'hp', // { id, health, maxHealth }
 	MESSAGE: 'msg', // { text, seconds } banner text shown to the player
 	SETTINGS: 'settings', // { settings } (a script changed walk speed etc.)
+	PLAYER_SETTINGS: 'pset', // { walkSpeed, jumpPower } for your own character
+	LOG: 'log', // { level, source, text } script output, only sent to the place's creator
 	PONG: 'pong', // { n }
 	KICK: 'kick', // { reason }
 	ERROR: 'error', // { reason }

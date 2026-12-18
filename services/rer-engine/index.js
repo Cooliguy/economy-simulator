@@ -6,4 +6,5 @@ module.exports = {
 	protocol: require('./src/protocol'),
 	scripting: require('./src/scripting'),
 	...require('./src/game'),
+	...require('./src/session'),
 };

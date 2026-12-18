@@ -1,0 +1,19 @@
+{
+  "name": "rer-game-server",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Runs RE:R games: a manager the website talks to, and one child process per running game.",
+  "main": "src/manager.js",
+  "license": "MIT",
+  "scripts": {
+    "start": "node src/manager.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "rer-engine": "file:../rer-engine",
+    "ws": "^8.18.0"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
