@@ -17,7 +17,7 @@
 
 | | Version | Used for |
 | --- | --- | --- |
-| Node.js | 18 or newer | frontend, game server, migrations, `app.js` |
+| Node.js | 18 or newer (22 LTS is best; 25+ works through a fix in app.js) | frontend, game server, migrations, `app.js` |
 | .NET SDK | 8 (6+ works) | the website backend |
 | PostgreSQL | 13 or newer | the database |
 | Redis | any recent | sessions, rate limits, caches |

@@ -24,3 +24,5 @@ dump.rdb
 .rer-update/
 .rer-update.tar.gz
 .rer-code.tar.gz
+.rer-node-compat.cjs
+.rer-last-step

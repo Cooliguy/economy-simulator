@@ -56,6 +56,25 @@ const readline = require('readline');
 const { spawn, spawnSync } = require('child_process');
 
 const ROOT = __dirname;
+
+// Node.js 25 and newer removed buffer.SlowBuffer, which the website frontend's Next.js 12 still uses, so its build
+// and server crash there. Give every Node process app.js starts a small stand-in for it.
+(function nodeCompat() {
+	if (Number(process.versions.node.split('.')[0]) < 25 || require('buffer').SlowBuffer) return;
+	const shim = path.join(ROOT, '.rer-node-compat.cjs');
+	const code = "'use strict';\n// Written by app.js: brings back buffer.SlowBuffer (removed in Node.js 25) for Next.js 12.\n" +
+		"const b = require('buffer');\n" +
+		"if (!b.SlowBuffer) {\n" +
+		"\tfunction SlowBuffer(size) { return b.Buffer.allocUnsafeSlow(size); }\n" +
+		"\tSlowBuffer.prototype = Object.create(Uint8Array.prototype);\n" +
+		"\tb.SlowBuffer = SlowBuffer;\n" +
+		"}\n";
+	try {
+		if (!fs.existsSync(shim) || fs.readFileSync(shim, 'utf8') !== code) fs.writeFileSync(shim, code);
+	} catch { return; }
+	const opt = `--require "${shim.replace(/\\/g, '/')}"`;
+	if (!(process.env.NODE_OPTIONS || '').includes('.rer-node-compat')) process.env.NODE_OPTIONS = [process.env.NODE_OPTIONS, opt].filter(Boolean).join(' ');
+})();
 // Where the code comes from when only app.js was uploaded, and the site's public address by default.
 const REPO = process.env.RER_REPO || 'Cooliguy/economy-simulator';
 const BRANCH = process.env.RER_BRANCH || 'claude/awesome-cray-lhxhjb';
@@ -104,7 +123,12 @@ const useColor = process.stdout.isTTY && !process.env.NO_COLOR;
 const paint = (code) => (s) => (useColor ? `\x1b[${code}m${s}\x1b[0m` : String(s));
 const c = { red: paint(31), green: paint(32), yellow: paint(33), blue: paint(34), magenta: paint(35), cyan: paint(36), gray: paint(90), bold: paint(1) };
 const say = (...a) => console.log(...a);
-const step = (s) => say('\n' + c.bold(c.cyan('==> ' + s)));
+// The last step is kept in a file, so that after a crash the "starting up" page can say where it happened.
+const STEP_FILE = path.join(ROOT, '.rer-last-step');
+const step = (s) => {
+	say('\n' + c.bold(c.cyan('==> ' + s)));
+	try { fs.writeFileSync(STEP_FILE, s.replace(/\s*\(.*$/, '')); } catch { /* not important */ }
+};
 const ok = (s) => say(c.green('  ok   ') + s);
 const warn = (s) => say(c.yellow('  warn ') + s);
 const fail = (s) => say(c.red('  fail ') + s);
@@ -978,8 +1002,10 @@ function supervise() {
 				if (Date.now() - startedAt > 30 * 60_000) crashes = 0; // it ran fine for a while
 				const minutes = [1, 2, 5, 10][Math.min(crashes++, 3)];
 				fail(`app.js stopped (${signal ? 'killed by ' + signal + (signal === 'SIGKILL' ? ' - often the server ran out of memory' : '') : 'exit code ' + code}). Starting again in ${minutes} minute${minutes > 1 ? 's' : ''}.`);
+				let where = '';
+				try { where = fs.readFileSync(STEP_FILE, 'utf8').slice(0, 80); } catch { /* none */ }
 				const page = startupPage(HOST_PORT);
-				page.set(`The server stopped unexpectedly and starts again in ${minutes} minute${minutes > 1 ? 's' : ''}`);
+				page.set(`The server stopped unexpectedly${where ? ` (during: ${where})` : ''} and starts again in ${minutes} minute${minutes > 1 ? 's' : ''}`);
 				setTimeout(async () => {
 					await page.close();
 					if (!stopping) launch();
