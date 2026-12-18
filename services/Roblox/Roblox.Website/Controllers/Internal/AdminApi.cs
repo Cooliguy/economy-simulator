@@ -191,8 +191,9 @@ public class AdminApiController : ControllerBase
             throw new StaffException("InternalServerError");
         }
 
-        if (safeUserSession.userId != 12)
-            throw new Exception("InternalServerError");
+        // Only the site owner may hand out staff permissions.
+        if (!StaffFilter.IsOwner(safeUserSession.userId))
+            throw new StaffException("Only the owner can grant permissions");
 
         await services.users.AddStaffPermission(userId, permission);
     }
@@ -200,6 +201,8 @@ public class AdminApiController : ControllerBase
     [HttpDelete("staff/permissions"), StaffFilter(Access.SetPermissions)]
     public async Task DeletePermission(long userId, Access permission)
     {
+        if (!StaffFilter.IsOwner(safeUserSession.userId))
+            throw new StaffException("Only the owner can remove permissions");
         await services.users.RemoveStaffPermission(userId, permission);
     }
 
@@ -1770,6 +1773,10 @@ Thank you for your understanding,
         var details = await services.assets.GetProductForAsset(request.assetId);
         var permissions = (await services.users.GetStaffPermissions(safeUserSession.userId)).Select(c => c.permission).ToArray();
 
+        // Retro Economy: Redux - only the owner and staff with SetRobuxPrice may price items in Robux.
+        if (request.priceRobux is > 0 && !StaffFilter.IsOwner(safeUserSession.userId) && !permissions.Contains(Access.SetRobuxPrice))
+            throw new StaffException("You do not have permission to price items in Robux");
+
         if (!StaffFilter.IsOwner(safeUserSession.userId))
         {
             if (!permissions.Contains(Access.MakeItemLimited))
@@ -1785,7 +1792,7 @@ Thank you for your understanding,
 
             // cannot update a product that is not owned by the admin account
             var extraInfo = await services.assets.GetAssetCatalogInfo(request.assetId);
-            if (extraInfo.creatorType != CreatorType.User && extraInfo.creatorTargetId != 1)
+            if (extraInfo.creatorType != CreatorType.User || extraInfo.creatorTargetId != 1)
                 throw new StaffException("You do not have permission to update a product that is not owned by the admin account");
             var allowedTypes = new List<Type>()
             {
@@ -2178,6 +2185,109 @@ Thank you for your understanding,
     public async Task DisableFlag(string featureFlag)
     {
         await FeatureFlags.DisableFlag(Enum.Parse<FeatureFlag>(featureFlag));
+    }
+
+    // ---------------------------------------------------------------------------------------------------------
+    // Retro Economy: Redux - event Robux. Robux are never handed out automatically; this is the only way they
+    // enter the economy. Every grant is logged per recipient in event_robux_grant.
+    // ---------------------------------------------------------------------------------------------------------
+
+    private async Task<long[]> ResolveEventRobuxRecipients(EventRobuxGrantRequest request)
+    {
+        switch (request.target)
+        {
+            case EventRobuxTarget.Users:
+            {
+                var ids = new HashSet<long>(request.userIds ?? new List<long>());
+                foreach (var name in (request.usernames ?? new List<string>()).Select(c => c.Trim()).Where(c => c.Length > 0).Distinct())
+                {
+                    try
+                    {
+                        ids.Add(await services.users.GetUserIdFromUsername(name));
+                    }
+                    catch (RecordNotFoundException)
+                    {
+                        throw new StaffException("No user named \"" + name + "\"");
+                    }
+                }
+                return ids.ToArray();
+            }
+            case EventRobuxTarget.InGame:
+                return (await db.QueryAsync<long>(
+                    "SELECT DISTINCT user_id FROM asset_server_player WHERE (:place_id::bigint IS NULL OR asset_id = :place_id::bigint)",
+                    new { place_id = request.placeId })).ToArray();
+            case EventRobuxTarget.OnlineRecently:
+            {
+                var minutes = request.onlineWithinMinutes ?? 0;
+                if (minutes is < 1 or > 1440)
+                    throw new StaffException("onlineWithinMinutes must be between 1 and 1440");
+                return (await db.QueryAsync<long>(
+                    "SELECT id FROM \"user\" WHERE online_at >= :t AND status = :status",
+                    new { t = DateTime.UtcNow.Subtract(TimeSpan.FromMinutes(minutes)), status = AccountStatus.Ok })).ToArray();
+            }
+            default:
+                throw new StaffException("Unknown target");
+        }
+    }
+
+    /// <summary>
+    /// Dry run: who would receive Robux, without paying anyone.
+    /// </summary>
+    [HttpPost("events/grant-robux/preview"), StaffFilter(Access.GrantEventRobux)]
+    public async Task<dynamic> PreviewEventRobuxGrant([Required, FromBody] EventRobuxGrantRequest request)
+    {
+        var ids = await ResolveEventRobuxRecipients(request);
+        var sample = ids.Length == 0
+            ? Enumerable.Empty<dynamic>()
+            : await db.QueryAsync("SELECT id as \"userId\", username FROM \"user\" WHERE id = ANY(:ids) ORDER BY username LIMIT 50", new { ids });
+        return new
+        {
+            recipientCount = ids.Length,
+            maxRecipients = Roblox.Configuration.Economy.EventRobuxMaxRecipients,
+            maxAmount = Roblox.Configuration.Economy.EventRobuxMaxAmount,
+            totalRobux = ids.Length * Math.Max(0, request.amount),
+            sample,
+        };
+    }
+
+    [HttpPost("events/grant-robux"), StaffFilter(Access.GrantEventRobux)]
+    public async Task<EventRobuxGrantResult> GrantEventRobux([Required, FromBody] EventRobuxGrantRequest request)
+    {
+        // Bulk grants need a short cooldown so a double click can't pay everyone twice.
+        if (!await services.cooldown.TryCooldownCheck("AdminEventRobuxGrant:v1:" + safeUserSession.userId, TimeSpan.FromSeconds(10)))
+            throw new StaffException("Please wait a few seconds between event grants");
+
+        var ids = await ResolveEventRobuxRecipients(request);
+        if (ids.Length == 0)
+            throw new StaffException("No recipients matched");
+        try
+        {
+            var result = await services.economy.GrantEventRobux(ids, request.amount, request.eventName ?? "",
+                request.reason ?? "", safeUserSession.userId);
+            Writer.Info(LogGroup.AdminApi, "user {0} granted {1} event Robux each to {2} users (event: {3}, batch {4})",
+                safeUserSession.userId, request.amount, result.userIds.Count(), request.eventName, result.batchId);
+            return result;
+        }
+        catch (ArgumentException e)
+        {
+            throw new StaffException(e.Message);
+        }
+    }
+
+    [HttpGet("events/grant-robux/log"), StaffFilter(Access.GrantEventRobux)]
+    public async Task<IEnumerable<EventRobuxGrantLogEntry>> GetEventRobuxGrantLog(int limit = 50, int offset = 0)
+    {
+        if (limit is < 1 or > 100) limit = 50;
+        if (offset < 0) offset = 0;
+        return await services.economy.GetEventRobuxGrantLog(limit, offset);
+    }
+
+    [HttpGet("events/grant-robux/log/{batchId:guid}"), StaffFilter(Access.GrantEventRobux)]
+    public async Task<dynamic> GetEventRobuxGrantBatch(Guid batchId)
+    {
+        return await db.QueryAsync(
+            "SELECT g.user_id as \"userId\", u.username, g.amount, g.created_at as \"createdAt\" FROM event_robux_grant g LEFT JOIN \"user\" u ON u.id = g.user_id WHERE g.batch_id = :batch_id ORDER BY u.username",
+            new { batch_id = batchId });
     }
 
     [HttpGet("players/in-game"), StaffFilter(Access.GetUsersInGame)]

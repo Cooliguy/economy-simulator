@@ -62,8 +62,12 @@ var assetIdsStart = configuration.GetSection("SignupAssetIds").GetChildren().Sel
 Roblox.Configuration.SignupAssetIds = assetIdsStart;
 Roblox.Configuration.SignupAvatarAssetIds =
     configuration.GetSection("SignupAvatarAssetIds").GetChildren().Select(c => long.Parse(c.Value));
+// Retro Economy: Redux economy tuning (optional section - defaults live in EconomyConfiguration)
+var economySection = configuration.GetSection("Economy");
+if (economySection.Exists())
+    Roblox.Configuration.Economy = economySection.Get<Roblox.EconomyConfiguration>() ?? new Roblox.EconomyConfiguration();
 #if DEBUG
-Roblox.Configuration.RobloxAppPrefix = "rbxeconsimdev:";
+Roblox.Configuration.RobloxAppPrefix = "rbxrerdev:";
 #endif
 FeatureFlags.StartUpdateFlagTask();
 Roblox.Website.Filters.StaffFilter.Configure(long.Parse(configuration.GetSection("OwnerUserId").Value));

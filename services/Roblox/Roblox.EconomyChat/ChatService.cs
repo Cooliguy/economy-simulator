@@ -56,7 +56,7 @@ public class ChatService : ServiceBase
     public async Task<ChatMessage> CreateChannelMessage(long contextUserId, CreateMessageRequest request)
     {
         var channel = Channel.channels.Find(c => c.id == request.channelId);
-        if (contextUserId != 12 && (channel.isAdminRequiredForReading || channel.isAdminRequiredForWriting))
+        if (contextUserId != Roblox.Configuration.OwnerUserId && (channel.isAdminRequiredForReading || channel.isAdminRequiredForWriting))
             throw new RobloxException(403, 0, "Forbidden");
 
         var authorData = await db.QuerySingleOrDefaultAsync<UserInfo>("SELECT username FROM \"user\" u WHERE u.id = :id", new

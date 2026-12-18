@@ -734,7 +734,7 @@ namespace Roblox.Website.Controllers
         [HttpGetBypass("Users/ListStaff.ashx")]
         public async Task<IEnumerable<long>> GetStaffList()
         {
-            return (await StaffFilter.GetStaff()).Where(c => c != 12);
+            return await StaffFilter.GetStaff();
         }
 
         [HttpGetBypass("Users/GetBanStatus.ashx")]

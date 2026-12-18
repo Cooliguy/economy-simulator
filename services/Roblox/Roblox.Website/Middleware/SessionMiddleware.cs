@@ -141,10 +141,10 @@ public class SessionMiddleware
                         }
                     }
 
-                    // robux increment
+                    // Daily Tix login reward. Robux are never granted automatically in Retro Economy: Redux -
+                    // they only come from staff event grants.
                     if (!currentPath.StartsWith("/thumbs/") && !currentPath.StartsWith("/images/"))
                     {
-                        await users.EarnDailyRobuxNoVirusNoScamHindiSubtitles(userInfo.userId, await StaffFilter.IsStaff(userInfo.userId));
                         await users.EarnDailyTickets(userInfo.userId);
                         if (users.TrySetOnlineTimeUpdated(userInfo.userId))
                         {

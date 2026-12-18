@@ -9,8 +9,43 @@ public class GameServerConfigEntry
     public int maxServerCount { get; set; }
 }
 
+/// <summary>
+/// Retro Economy: Redux economy tuning. Tix are the everyday gameplay currency; Robux are only ever
+/// distributed manually by staff (event grants). Every value can be overridden from the "Economy"
+/// section of appsettings.json.
+/// </summary>
+public class EconomyConfiguration
+{
+    /// <summary>Tix granted once per day for visiting the site. 0 disables it.</summary>
+    public long DailyTix { get; set; } = 10;
+    /// <summary>Tix earned per full minute spent connected to a live game server.</summary>
+    public long PlaytimeTixPerMinute { get; set; } = 2;
+    /// <summary>Sessions shorter than this many minutes earn nothing (discourages join/leave farming).</summary>
+    public int PlaytimeMinimumMinutes { get; set; } = 3;
+    /// <summary>Maximum Tix a single play session can earn.</summary>
+    public long PlaytimeMaxTixPerSession { get; set; } = 120;
+    /// <summary>Maximum playtime Tix a user can earn in any rolling 24 hour window.</summary>
+    public long PlaytimeMaxTixPer24Hours { get; set; } = 600;
+    /// <summary>Tix paid to a game's creator (user or group) once per unique visitor per day. Self-visits never pay.</summary>
+    public long CreatorTixPerUniqueVisit { get; set; } = 1;
+    /// <summary>Tix cost of changing your username.</summary>
+    public long UsernameChangeTixCost { get; set; } = 1000;
+    /// <summary>Tix cost of creating a group.</summary>
+    public long GroupCreationTixCost { get; set; } = 100;
+    /// <summary>Largest amount of Robux a single event grant may give each recipient.</summary>
+    public long EventRobuxMaxAmount { get; set; } = 10000;
+    /// <summary>Largest number of recipients a single event grant may target.</summary>
+    public int EventRobuxMaxRecipients { get; set; } = 500;
+}
+
 public static class Configuration
 {
+    public static EconomyConfiguration Economy { get; set; } = new();
+    /// <summary>
+    /// The site owner's user id (appsettings "OwnerUserId"). The owner implicitly holds every staff permission.
+    /// Defaults to 0 (nobody) so an unconfigured install never silently grants admin to a random account.
+    /// </summary>
+    public static long OwnerUserId { get; set; }
     public static string CdnBaseUrl { get; set; }
     public static string StorageDirectory { get; set; }
     public static string AssetDirectory { get; set; }
@@ -26,7 +61,7 @@ public static class Configuration
     public static string HCaptchaPrivateKey { get; set; }
     public static IEnumerable<GameServerConfigEntry> GameServerIpAddresses { get; set; }
     public static string GameServerAuthorization { get; set; }
-    public static string RobloxAppPrefix { get; set; } = "rbxeconsim:";
+    public static string RobloxAppPrefix { get; set; } = "rbxrer:";
     public static string AssetValidationServiceUrl { get; set; }
     public static string AssetValidationServiceAuthorization { get; set; }
     public static string BotAuthorization { get; set; }

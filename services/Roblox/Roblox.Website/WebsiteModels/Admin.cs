@@ -214,3 +214,29 @@ public class RefundTransactionEntry
     public long otherUserId { get; set; }
     public long assetId { get; set; }
 }
+/// <summary>
+/// Who receives an event Robux grant.
+/// </summary>
+public enum EventRobuxTarget
+{
+    /// <summary>Explicit list of user ids and/or usernames.</summary>
+    Users = 1,
+    /// <summary>Everyone currently connected to a game server (optionally only one place).</summary>
+    InGame = 2,
+    /// <summary>Everyone active on the site within the last N minutes.</summary>
+    OnlineRecently = 3,
+}
+
+public class EventRobuxGrantRequest
+{
+    public EventRobuxTarget target { get; set; }
+    public List<long>? userIds { get; set; }
+    public List<string>? usernames { get; set; }
+    /// <summary>For <see cref="EventRobuxTarget.InGame"/>: only players in this place. Null = every game.</summary>
+    public long? placeId { get; set; }
+    /// <summary>For <see cref="EventRobuxTarget.OnlineRecently"/>: activity window in minutes (1-1440).</summary>
+    public int? onlineWithinMinutes { get; set; }
+    public long amount { get; set; }
+    public string? eventName { get; set; }
+    public string? reason { get; set; }
+}

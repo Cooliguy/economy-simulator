@@ -351,25 +351,29 @@ public class UsersService : ServiceBase, IService
     /// <param name="userId">The userId to update</param>
     /// <param name="newUsername">The players new username</param>
     /// <param name="oldUsername">The players previous username</param>
-    /// <exception cref="NotEnoughRobuxForPurchaseException">User does not have enough Robux to purchase a username change</exception>
+    /// <exception cref="NotEnoughTixForPurchaseException">User does not have enough Tix to purchase a username change</exception>
     public async Task ChangeUsername(long userId, string newUsername, string oldUsername)
     {
+        // Retro Economy: Redux - everyday fees are paid in Tix, Robux are reserved for events.
+        var cost = Configuration.Economy.UsernameChangeTixCost;
+        await using var economyLock = await AcquireEconomyLock(userId);
         await InTransaction(async _ =>
         {
             using var ec = ServiceProvider.GetOrCreate<EconomyService>(this);
             var balance = await ec.GetUserBalance(userId);
-            if (balance.robux < 1000)
-                throw new NotEnoughRobuxForPurchaseException();
+            if (balance.tickets < cost)
+                throw new NotEnoughTixForPurchaseException();
 
             // subtract from balance
-            await ec.DecrementCurrency(userId, CurrencyType.Robux, 1000);
+            if (cost > 0)
+                await ec.DecrementCurrency(CreatorType.User, userId, CurrencyType.Tickets, cost);
 
             // trans
             await InsertAsync("user_transaction", new
             {
                 type = PurchaseType.Purchase,
-                currency_type = 1,
-                amount = 1000,
+                currency_type = CurrencyType.Tickets,
+                amount = cost,
                 // details
                 old_username = oldUsername,
                 new_username = newUsername,
@@ -434,7 +438,7 @@ public class UsersService : ServiceBase, IService
         
         var res = await db.QuerySingleOrDefaultAsync<UserInfo>("SELECT id as userId, username, status as accountStatus, created_at as created, description FROM \"user\" WHERE id = :id", new { id = userId });
         if (res == null) throw new RecordNotFoundException();
-        if (userId == 12)
+        if (Configuration.OwnerUserId != 0 && userId == Configuration.OwnerUserId)
         {
             res.isAdmin = true;
             res.isModerator = true;
@@ -1727,24 +1731,27 @@ public class UsersService : ServiceBase, IService
         return results;
     }
 
+    /// <summary>
+    /// Grant the once-per-day Tix login reward (Retro Economy: Redux). Robux are never granted automatically;
+    /// they only come from staff event grants (see <see cref="EconomyService.GrantEventRobux"/>).
+    /// </summary>
     public async Task EarnDailyTickets(long userId)
     {
-        // todo: config: daily tickets and timespan should be configurable via appsettings
-        var dailyTickets = 10;
+        var dailyTickets = Configuration.Economy.DailyTix;
+        if (dailyTickets <= 0)
+            return;
         var stipendTimespan = TimeSpan.FromDays(1);
 
-        // redis is faster than opening a transaction on every page visit, so we need to check that first
+        // redis is faster than opening a transaction on every page visit, so we need to check that first.
+        // The key is only set after a successful payout, so "exists" means "already paid in this window".
         var redisKey = "dailytickets:v1:" + userId;
-        if ((await redis.StringGetAsync(redisKey)) == null)
-        {
-            // User already got daily robux in the past timespan, so do nothing
+        if ((await redis.StringGetAsync(redisKey)) != null)
             return;
-        }
         
         // WEB-36
         var l = "TicketsStipendLockV1:" + userId;
-        await using var robuxLock = await Cache.redLock.CreateLockAsync(l, TimeSpan.FromSeconds(5));
-        if (!robuxLock.IsAcquired) return;
+        await using var tixLock = await Cache.redLock.CreateLockAsync(l, TimeSpan.FromSeconds(5));
+        if (!tixLock.IsAcquired) return;
 
         await InTransaction(async trx =>
         {
@@ -1761,79 +1768,18 @@ public class UsersService : ServiceBase, IService
             {
                 // increment balance, create transaction
                 using var ec = ServiceProvider.GetOrCreate<EconomyService>(this);
-                await ec.IncrementCurrency(userId, CurrencyType.Tickets, dailyTickets);
+                await ec.IncrementCurrency(CreatorType.User, userId, CurrencyType.Tickets, dailyTickets);
                 await InsertAsync("user_transaction", new
                 {
                     type = PurchaseType.TicketsStipend,
                     user_id_one = userId,
                     user_id_two = 1,
-                    currency_type = 1,
+                    currency_type = CurrencyType.Tickets,
                     amount = dailyTickets,
                 });
-                // redis
-                await redis.StringSetAsync(redisKey, "{}", stipendTimespan);
             }
-
-            return 0;
-        });
-    }
-
-    public async Task EarnDailyRobuxNoVirusNoScamHindiSubtitles(long userId, bool isStaff)
-    {
-        var membershipType = await GetUserMembership(userId);
-        if (membershipType == null)
-            return;
-        var metadata = MembershipMetadata.GetMetadata(membershipType.membershipType);
-        var dailyRobux = isStaff ? 1000 : metadata.dailyRobux;
-        if (dailyRobux == 0)
-            return;
-
-        var stipendTimespan = TimeSpan.FromHours(23).Add(TimeSpan.FromMinutes(55));
-
-        // redis is faster than opening a transaction on every page visit, so we need to check that first
-        var redisKey = "dailyrobux:v1:" + userId;
-        if ((await redis.StringGetAsync(redisKey)) != null)
-        {
-            // User already got daily robux in the past timespan, so do nothing
-            return;
-        }
-
-        // WEB-36
-        var l = "BuildersClubStipendLockV1:" + userId;
-        await using var robuxLock = await Cache.redLock.CreateLockAsync(l, TimeSpan.FromSeconds(5));
-        if (!robuxLock.IsAcquired) return;
-
-        await InTransaction(async trx =>
-        {
-            var time = DateTime.UtcNow;
-            var lastTransaction = await db.QuerySingleOrDefaultAsync<Total>(
-                "SELECT COUNT(*) AS total FROM user_transaction WHERE user_id_one = :id AND type = :type AND created_at >= :time", new
-                {
-                    id = userId,
-                    type = PurchaseType.BuildersClubStipend,
-                    time = time.Subtract(stipendTimespan),
-                }, trx);
-
-            if (lastTransaction.total == 0)
-            {
-                // increment balance, create transaction
-                await db.ExecuteAsync(
-                    "UPDATE user_economy SET balance_robux = balance_robux + :amt WHERE user_id = :id", new
-                    {
-                        id = userId,
-                        amt = dailyRobux,
-                    });
-                await InsertAsync("user_transaction", new
-                {
-                    type = PurchaseType.BuildersClubStipend,
-                    user_id_one = userId,
-                    user_id_two = 1,
-                    currency_type = 1,
-                    amount = dailyRobux,
-                });
-                // redis
-                await redis.StringSetAsync(redisKey, "{}", stipendTimespan);
-            }
+            // Either we just paid, or a payout already exists inside the window - cache that fact either way.
+            await redis.StringSetAsync(redisKey, "{}", stipendTimespan);
 
             return 0;
         });

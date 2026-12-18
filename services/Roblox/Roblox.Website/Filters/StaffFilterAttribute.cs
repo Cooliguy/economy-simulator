@@ -12,6 +12,7 @@ public class StaffFilter : ActionFilterAttribute, IAsyncActionFilter
     public static void Configure(long newOwnerUserId)
     {
         ownerUserId = newOwnerUserId;
+        Roblox.Configuration.OwnerUserId = newOwnerUserId;
         Console.WriteLine("[info] owner = {0}",ownerUserId);
     }
 

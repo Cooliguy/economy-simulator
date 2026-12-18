@@ -41,6 +41,7 @@ import AbuseReports from "./pages/AbuseReports.svelte";
 import ResolveAsset from "./pages/ResolveAsset.svelte";
 import CopyRobloxBundle from "./pages/CopyRobloxBundle.svelte";
 import Permissions from "./pages/Permissions.svelte";
+import GrantEventRobux from "./pages/GrantEventRobux.svelte";
 	// import 'bootstrap';
 
 	var pushState = history.pushState;
@@ -69,6 +70,9 @@ import Permissions from "./pages/Permissions.svelte";
 		</Route>
 		<Route path="/admin/manage-badges-user/:userId" let:params>
 			<ManageUserBadges userId={params.userId} />
+		</Route>
+		<Route path="/admin/events/grant-robux">
+			<GrantEventRobux />
 		</Route>
 		<Route path="/admin/manage-robux-user/:userId" let:params>
 			<ManageUserRobux userId={params.userId} />

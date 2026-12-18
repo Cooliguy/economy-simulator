@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { createUseStyles } from "react-jss";
 import ActionButton from "../../components/actionButton";
-import Robux from "../../components/catalogDetailsPage/components/robux";
+import Tix from "../../components/tickets";
 import { createGroup } from "../../services/groups";
 
 const useStyles = createUseStyles({
@@ -54,7 +54,7 @@ const CreateGroupPage = props => {
         </div>
         <div className='row mt-0'>
           <div className='col-12'>
-            <p>Creating a group costs <Robux inline={true}>100</Robux>. By clicking Purchase, your account will be charged <Robux inline={true}>100</Robux>.</p>
+            <p>Creating a group costs <Tix>100</Tix>. By clicking Purchase, your account will be charged <Tix>100</Tix>.</p>
           </div>
         </div>
         <div className='row mt-4'>

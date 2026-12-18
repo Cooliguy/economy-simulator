@@ -12,6 +12,8 @@ namespace Roblox.Models.Economy
         // ES Extensions
         PlayingGame = 100,
         PlaceVisit,
+        // Retro Economy: Redux - Robux awarded by staff for events/tournaments (see event_robux_grant)
+        EventRobuxGrant = 102,
     }
 
     public enum CurrencyType

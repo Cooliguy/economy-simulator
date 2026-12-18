@@ -52,6 +52,16 @@ public class ApplicationGuardMiddleware
         "/api/moderation/filtertext"
     };
 
+    /// <summary>
+    /// Endpoints the game client and RCC call without a website session (asset delivery, character appearance,
+    /// ban/staff lookups, game join and DataStore persistence). These endpoints do their own authorization
+    /// (join tickets, RCC access key) so they must stay reachable even when the site is locked down.
+    /// Matched against the lower-cased path with any trailing slash removed.
+    /// </summary>
+    private static readonly Regex RobloxPlayerDataRegex = new(
+        "^/(asset|asset/bodycolors\\.ashx|asset/characterfetch\\.ashx|game/join\\.ashx|users/getbanstatus\\.ashx|users/liststaff\\.ashx|persistence/(increment|getsortedvalues|getv2|set))$",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
     public static void Configure(string authorizationString)
     {
         authorization = authorizationString;

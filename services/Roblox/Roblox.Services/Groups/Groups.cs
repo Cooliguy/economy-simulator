@@ -1397,16 +1397,19 @@ public class GroupsService : ServiceBase, IService
             if (await IsGroupNameTaken(name))
                 throw new ArgumentException("The name has been taken.");
             // confirm user has enough
+            // Retro Economy: Redux - group creation is paid in Tix, Robux are reserved for events.
+            var cost = Configuration.Economy.GroupCreationTixCost;
             var bal = await ec.GetUserBalance(userId);
-            if (bal.robux < 100)
+            if (bal.tickets < cost)
                 throw new RobloxException(400, 0, "Insufficient funds");
             // charge user
-            await ec.DecrementCurrency(CreatorType.User, userId, CurrencyType.Robux, 100);
+            if (cost > 0)
+                await ec.DecrementCurrency(CreatorType.User, userId, CurrencyType.Tickets, cost);
             await InsertAsync("user_transaction", new
             {
                 type = PurchaseType.Purchase,
-                currency_type = CurrencyType.Robux,
-                amount = 100,
+                currency_type = CurrencyType.Tickets,
+                amount = cost,
                 sub_type = TransactionSubType.GroupCreation,
                 user_id_one = userId,
                 user_id_two = 1,

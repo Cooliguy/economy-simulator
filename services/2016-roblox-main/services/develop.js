@@ -55,7 +55,7 @@ export const setAssetPrice = async ({assetId, priceInRobux, priceInTickets}) => 
   let obj = {
     priceInRobux, 
   };
-  if (getFlag('sellItemForTickets', false)) {
+  if (getFlag('sellItemForTickets', true)) {
     obj.priceInTickets = priceInTickets;
   }
   return await request('POST', getFullUrl('itemconfiguration', `/v1/assets/${assetId}/update-price`), obj);

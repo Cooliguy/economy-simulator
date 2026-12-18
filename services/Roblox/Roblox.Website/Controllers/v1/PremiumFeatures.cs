@@ -15,7 +15,7 @@ public class PremiumFeaturesControllerV1 : ControllerBase
             {
                 premiumFeatureId = 505,
                 subscriptionTypeName = "RobloxPremium450",
-                robuxStipendAmount = 450,
+                robuxStipendAmount = 0, // no automatic Robux in Retro Economy: Redux
                 isLifetime = true,
                 expiration = "2200-02-07T17:00:00.000Z",
                 renewal = (object?) null,

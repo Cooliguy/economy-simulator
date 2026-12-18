@@ -4,6 +4,7 @@ using Roblox.Dto.Users;
 using Roblox.Libraries.Exceptions;
 using Roblox.Models.Assets;
 using Roblox.Models.Economy;
+using Roblox.Models.Users;
 using Roblox.Services.Exceptions;
 
 namespace Roblox.Services;
@@ -446,7 +447,8 @@ public class EconomyService : ServiceBase, IService
     {
         var dt = DateTime.UtcNow.Subtract(period);
         var result = await db.QuerySingleOrDefaultAsync<Dto.Total>(
-            "SELECT SUM(user_transaction.amount) AS total FROM user_transaction WHERE user_id_one = :user_id AND type = :type AND sub_type = :sub_type AND created_at >= :created_at",
+            // IS NOT DISTINCT FROM so a null subType matches rows with no sub_type (plain "=" never matches NULL).
+            "SELECT COALESCE(SUM(user_transaction.amount), 0) AS total FROM user_transaction WHERE user_id_one = :user_id AND type = :type AND sub_type IS NOT DISTINCT FROM :sub_type AND created_at >= :created_at",
             new
             {
                 user_id = userId,
@@ -477,6 +479,93 @@ public class EconomyService : ServiceBase, IService
     public bool IsThreadSafe()
     {
         return false;
+    }
+
+    /// <summary>
+    /// Award event Robux (Retro Economy: Redux). This is the only way Robux enter the economy: there are no
+    /// automatic stipends. All recipients are paid inside one database transaction - either everyone eligible is
+    /// paid and audited, or nobody is. Missing, banned and deleted accounts are skipped.
+    /// </summary>
+    /// <param name="userIds">Requested recipients (duplicates are ignored).</param>
+    /// <param name="amount">Robux per recipient.</param>
+    /// <param name="eventName">Short event name shown in the audit log, e.g. "Winter Tournament 2026".</param>
+    /// <param name="reason">Why the Robux were awarded.</param>
+    /// <param name="actorUserId">Staff member making the grant.</param>
+    public async Task<EventRobuxGrantResult> GrantEventRobux(IEnumerable<long> userIds, long amount, string eventName,
+        string reason, long actorUserId)
+    {
+        var config = Configuration.Economy;
+        if (amount <= 0 || amount > config.EventRobuxMaxAmount)
+            throw new ArgumentException($"Amount must be between 1 and {config.EventRobuxMaxAmount} Robux");
+        eventName = eventName?.Trim() ?? string.Empty;
+        reason = reason?.Trim() ?? string.Empty;
+        if (eventName.Length is < 3 or > 100)
+            throw new ArgumentException("Event name must be between 3 and 100 characters");
+        if (reason.Length is < 3 or > 500)
+            throw new ArgumentException("Reason must be between 3 and 500 characters");
+
+        var requested = userIds.Where(c => c > 0).Distinct().ToArray();
+        if (requested.Length == 0)
+            throw new ArgumentException("No recipients");
+        if (requested.Length > config.EventRobuxMaxRecipients)
+            throw new ArgumentException($"A single grant can have at most {config.EventRobuxMaxRecipients} recipients");
+
+        var batchId = Guid.NewGuid();
+        var paid = await InTransaction(async _ =>
+        {
+            // Only active accounts get event Robux.
+            var eligible = (await db.QueryAsync<long>(
+                "SELECT u.id FROM \"user\" u INNER JOIN user_economy ue ON ue.user_id = u.id WHERE u.id = ANY(:ids) AND u.status = :status",
+                new { ids = requested, status = AccountStatus.Ok })).ToArray();
+            if (eligible.Length == 0)
+                return eligible;
+
+            await db.ExecuteAsync(
+                "UPDATE user_economy SET balance_robux = balance_robux + :amt WHERE user_id = ANY(:ids)",
+                new { amt = amount, ids = eligible });
+            // Shows up in each player's transaction history as "Event Reward".
+            await db.ExecuteAsync(
+                "INSERT INTO user_transaction (type, currency_type, amount, user_id_one, user_id_two) SELECT :type, :currency, :amt, id, 1 FROM unnest(:ids) AS id",
+                new
+                {
+                    type = (int)PurchaseType.EventRobuxGrant,
+                    currency = (int)CurrencyType.Robux,
+                    amt = amount,
+                    ids = eligible,
+                });
+            // Staff audit log.
+            await db.ExecuteAsync(
+                "INSERT INTO event_robux_grant (batch_id, event_name, reason, user_id, actor_user_id, amount) SELECT :batch_id, :event_name, :reason, id, :actor, :amt FROM unnest(:ids) AS id",
+                new
+                {
+                    batch_id = batchId,
+                    event_name = eventName,
+                    reason,
+                    actor = actorUserId,
+                    amt = amount,
+                    ids = eligible,
+                });
+            return eligible;
+        });
+
+        return new EventRobuxGrantResult
+        {
+            batchId = batchId,
+            userIds = paid,
+            skippedUserIds = requested.Except(paid).ToArray(),
+            amountEach = amount,
+            totalAmount = amount * paid.Length,
+        };
+    }
+
+    /// <summary>
+    /// Event Robux audit log, newest first, one entry per grant batch.
+    /// </summary>
+    public async Task<IEnumerable<EventRobuxGrantLogEntry>> GetEventRobuxGrantLog(int limit, int offset)
+    {
+        return await db.QueryAsync<EventRobuxGrantLogEntry>(
+            "SELECT g.batch_id AS batchId, MIN(g.event_name) AS eventName, MIN(g.reason) AS reason, MIN(g.actor_user_id) AS actorUserId, MIN(u.username) AS actorUsername, MIN(g.amount) AS amountEach, COUNT(*) AS recipientCount, SUM(g.amount) AS totalAmount, MIN(g.created_at) AS createdAt FROM event_robux_grant g LEFT JOIN \"user\" u ON u.id = g.actor_user_id GROUP BY g.batch_id ORDER BY MIN(g.created_at) DESC LIMIT :limit OFFSET :offset",
+            new { limit, offset });
     }
 
     public bool IsReusable()

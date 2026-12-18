@@ -95,7 +95,15 @@ public class AuthenticationController : ControllerBase
         if (previous.Count(c => c.createdAt >= DateTime.UtcNow.Subtract(TimeSpan.FromHours(1))) >= 1)
             throw new TooManyRequestsException(0, "Too many attempts");
         // charge user, then change name
-        await services.users.ChangeUsername(userSession.userId, req.username, userSession.username);
+        try
+        {
+            await services.users.ChangeUsername(userSession.userId, req.username, userSession.username);
+        }
+        catch (Roblox.Exceptions.Services.Users.NotEnoughTixForPurchaseException)
+        {
+            throw new BadRequestException(4,
+                $"You need {Roblox.Configuration.Economy.UsernameChangeTixCost} Tix to change your username");
+        }
         userSession.username = req.username;
         // purge session cache so user doesnt get confused
         using var sessionCache = Roblox.Services.ServiceProvider.GetOrCreate<UserSessionsCache>();

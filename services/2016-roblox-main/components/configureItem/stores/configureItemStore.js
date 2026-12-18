@@ -33,7 +33,7 @@ const ConfigureItemStore = createContainer(() => {
       setPrice(newDetails.price);
       setCommentsEnabled(newDetails.commentsEnabled);
       setGenres(newDetails.genres);
-      if (getFlag('sellItemForTickets', false)) {
+      if (getFlag('sellItemForTickets', true)) {
         setPriceTickets(newDetails.priceTickets);
       }
     },
@@ -69,11 +69,22 @@ const ConfigureItemStore = createContainer(() => {
       if (locked)
         return;
       setLocked(true);
+      // Retro Economy: Redux - creators price in Tix. A Tix price of 0 means "free" (stored as a 0 Robux price).
+      // Robux prices are only sent when the staff-only Robux price box is visible.
+      const tix = parseInt(priceTickets, 10);
+      const robuxPricingVisible = getFlag('sellItemForRobux', false);
+      let priceInRobux = robuxPricingVisible && Number.isSafeInteger(price) ? price : null;
+      let priceInTickets = Number.isSafeInteger(tix) ? tix : null;
+      if (priceInTickets === 0) {
+        priceInTickets = null;
+        priceInRobux = 0;
+      }
+      if (!isForSale) {
+        priceInRobux = null;
+        priceInTickets = null;
+      }
       Promise.all([
-        setAssetPrice({assetId,
-          priceInRobux: Number.isSafeInteger(price) ? price : null,
-          priceInTickets: Number.isSafeInteger(parseInt(priceTickets,10)) ? priceTickets : null,
-        }),
+        setAssetPrice({assetId, priceInRobux, priceInTickets}),
         updateAsset({
           assetId,
           name,
