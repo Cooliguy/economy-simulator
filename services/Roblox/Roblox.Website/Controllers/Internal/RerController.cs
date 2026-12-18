@@ -301,6 +301,24 @@ public class RerController : ControllerBase
         return new { data = await services.rerGame.GetUserPlaces(safeUserSession.userId) };
     }
 
+    /// <summary>How many places one player may own; staff can still make more from the admin panel.</summary>
+    public const int MaxPlacesPerUser = 10;
+
+    /// <summary>Make a new game (a baseplate) for the signed-in player: the "Create New Game" button.</summary>
+    [MVC.HttpPost("/rer/v1/places/create")]
+    public async Task<dynamic> CreatePlace()
+    {
+        var session = safeUserSession;
+        await services.cooldown.CooldownCheck("Rer:CreatePlace:" + session.userId, TimeSpan.FromSeconds(30));
+        var owned = (await services.rerGame.GetUserPlaces(session.userId)).Count();
+        if (owned >= MaxPlacesPerUser)
+            throw Bad("You can have up to " + MaxPlacesPerUser + " games. Ask staff if you need more.");
+        var asset = await services.assets.CreatePlace(session.userId, CreatorType.User, session.userId, session.username + "'s Place");
+        var universe = await services.games.CreateUniverse(asset.placeId);
+        Writer.Info(LogGroup.AssetValidation, "user {0} created place {1}", session.userId, asset.placeId);
+        return new { asset.placeId, universe.universeId };
+    }
+
     private async Task CheckCanEdit(long placeId)
     {
         var info = await services.assets.GetAssetCatalogInfo(placeId);

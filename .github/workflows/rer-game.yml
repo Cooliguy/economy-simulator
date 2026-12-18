@@ -93,7 +93,7 @@ jobs:
           cat > notes.md <<'NOTES'
           **Players:** download and run **RE-R-Setup.exe** (Windows). After that, the Play button on the website opens the app.
 
-          **Hosting:** upload **app.js** to the server and start it with `node app.js` - it downloads the rest of the code, sets itself up on the first start and runs the site. The server needs .NET 8, PostgreSQL and Redis; games need TCP ports 53640-53649 open. See README.TXT for details.
+          **Hosting:** upload **app.js** to the server and start it with `node app.js` - it downloads the rest of the code, sets itself up on the first start and runs the site. The server needs .NET 8, PostgreSQL and Redis; games need TCP ports 53640-53649 open. See README.md and docs/HOSTING.md for details.
 
           The full source code is attached below as zip / tar.gz.
           NOTES

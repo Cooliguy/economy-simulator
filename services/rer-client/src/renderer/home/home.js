@@ -141,7 +141,7 @@ export class Home {
 				if (this.placesError) body.push(el('p', { class: 'error-text' }, this.placesError));
 				else if (!this.places) body.push(el('p', { class: 'muted' }, 'Loading...'));
 				else if (!this.places.length) {
-					body.push(el('p', { class: 'muted' }, 'You have no places yet. Create one on the website (Create > Games), then come back to edit it here.'),
+					body.push(el('p', { class: 'muted' }, 'You have no places yet. Make one on the website (Develop > Create New Game), then come back to edit it here.'),
 						el('button', { class: 'btn small', onclick: () => window.rer.openOnSite(this.site, '/develop') }, 'Create on the website'));
 				} else {
 					body.push(el('div', { class: 'place-grid' }, ...this.places.map((p) => el('div', { class: 'place-card' },

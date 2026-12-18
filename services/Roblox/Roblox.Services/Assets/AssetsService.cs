@@ -922,12 +922,12 @@ public class AssetsService : ServiceBase, IService
         });
     }
 
-    public async Task<CreatePlaceResponse> CreatePlace(long creatorId, CreatorType creatorType, long creatorUserId)
+    public async Task<CreatePlaceResponse> CreatePlace(long creatorId, CreatorType creatorType, long creatorUserId, string name = "Place")
     {
         FeatureFlags.FeatureCheck(FeatureFlag.UploadContentEnabled);
         // New places start from the RE:R baseplate template (a JSON place file, see RerPlace).
         await using var basePlateFile = RerPlace.DefaultPlaceStream();
-        var place = await CreateAsset("Place", null, creatorUserId, creatorType, creatorId, basePlateFile,
+        var place = await CreateAsset(name, null, creatorUserId, creatorType, creatorId, basePlateFile,
             Type.Place, Genre.All, ModerationStatus.ReviewApproved, DateTime.UtcNow, DateTime.UtcNow);
         return new()
         {
