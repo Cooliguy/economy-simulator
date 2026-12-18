@@ -75,17 +75,20 @@ function face() {
 	// Draw in head units (x across, y up, the head's middle at y 0.5) using the model's map from head to texture.
 	const { u, v } = MODEL.parts.head.faceMap;
 	g.setTransform(u[0] * size, 0, 0, -v[0] * size, u[1] * size, (1 - v[1]) * size);
-	g.fillStyle = '#1b1b1f';
-	for (const x of [-0.17, 0.17]) {
+	// The classic smiley: two tall, narrow eyes and a wide curved smile.
+	g.fillStyle = '#111111';
+	for (const x of [-0.11, 0.11]) {
 		g.beginPath();
-		g.ellipse(x, 0.62, 0.055, 0.1, 0, 0, Math.PI * 2);
+		g.ellipse(x, 0.66, 0.034, 0.075, 0, 0, Math.PI * 2);
 		g.fill();
 	}
-	g.strokeStyle = '#1b1b1f';
-	g.lineWidth = 0.06;
+	g.strokeStyle = '#111111';
+	g.lineWidth = 0.055;
 	g.lineCap = 'round';
+	g.lineJoin = 'round';
 	g.beginPath();
-	g.arc(0, 0.5, 0.23, Math.PI * 1.2, Math.PI * 1.8);
+	g.moveTo(-0.19, 0.44);
+	g.quadraticCurveTo(0, 0.1, 0.19, 0.44);
 	g.stroke();
 	faceTexture = new THREE.CanvasTexture(canvas);
 	faceTexture.colorSpace = THREE.SRGBColorSpace;
