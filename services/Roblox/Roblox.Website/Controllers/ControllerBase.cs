@@ -58,13 +58,18 @@ namespace Roblox.Website.Controllers
         /// <summary>
         /// The requester's raw IP address. NEVER store, log or display this value - pass it straight to
         /// <see cref="GetIP(string, string?)"/>. The Cloudflare header is only honoured when
-        /// Privacy:TrustCloudflareHeaders is enabled; otherwise anyone could spoof it to dodge rate limits.
+        /// Privacy:TrustCloudflareHeaders is enabled or the request comes from Cloudflare's own addresses;
+        /// otherwise anyone could spoof it to dodge rate limits.
         /// </summary>
         public static string GetRequesterIpRaw(HttpContext ctx)
         {
             Debug.Assert(ctx != null);
             var headers = ctx.Request.Headers;
-            if (Roblox.Configuration.TrustCloudflareHeaders && headers.TryGetValue("cf-connecting-ip", out var cfIp) && !string.IsNullOrWhiteSpace(cfIp))
+            // The header is believed when the site is set to trust it, or when the request really came from
+            // Cloudflare (or a Cloudflare Tunnel on this machine): otherwise every visitor would look like a
+            // Cloudflare server, and the game app's join check (same IP as the browser) would fail.
+            if ((Roblox.Configuration.TrustCloudflareHeaders || Roblox.Services.CloudflareAddresses.IsTrustedProxy(ctx.Connection.RemoteIpAddress))
+                && headers.TryGetValue("cf-connecting-ip", out var cfIp) && !string.IsNullOrWhiteSpace(cfIp))
             {
                 return cfIp.ToString();
             }

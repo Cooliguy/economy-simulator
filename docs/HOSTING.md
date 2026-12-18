@@ -244,3 +244,11 @@ If you don't want to use `app.js`:
 `node app.js move-user <name or id> <new id>` gives an account another user id. The new id must be free. Stop the site first. Everything the account owns moves with it (items, places, money, friends, messages, groups, logs). Its sign-ins are deleted, so it signs in again. If it is the owner, the owner setting follows it.
 
 On a hosting panel without a shell, set the variable `RER_MOVE_USERS` instead and restart, for example `RER_MOVE_USERS=Thepa1:3,JohnDih:2`. The moves run in order, before the site starts. Each one is done once. A move whose account does not exist yet waits for a later restart. So you can sign that account up and restart again.
+
+## The owner on a panel
+
+On every start, if no owner is set yet and an account named **Cooliguy** exists, app.js makes it the owner. To pick another account, set `RER_OWNER=<username>` and restart (this also replaces an earlier owner). `RER_OWNER=none` turns this off.
+
+## Behind Cloudflare
+
+The website believes Cloudflare's `cf-connecting-ip` header (the visitor's real address) for requests that come from Cloudflare's own addresses or from this machine (a Cloudflare Tunnel). Requests from anywhere else can't fake it. Pressing Play needs this: the game app must have the same address as the browser.

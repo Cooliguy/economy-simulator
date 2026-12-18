@@ -16,7 +16,9 @@
  *        --no-auto-update           ...without checking for (and installing) new code
  *   node app.js status              Show which services are reachable.
  *   node app.js owner-invite        Print a one-time sign-up link for the site owner's account.
- *   node app.js set-owner <name>    Make an existing account the site owner (restart afterwards).
+ *   node app.js set-owner <name>    Make an existing account the site owner (restart afterwards). On a panel: set
+ *                                   RER_OWNER=<name> and restart (with no owner set, an account named Cooliguy
+ *                                   becomes owner by itself).
  *   node app.js move-user <name or id> <new id>
  *                                   Give an account another user id (the id must be free). Stop the site first.
  *                                   Everything the account owns moves with it, and its logins are signed out.
@@ -647,6 +649,7 @@ async function start(flags, page = null) {
 	if (!(await checkDataServices(settings))) throw new UserError('Start PostgreSQL and Redis, then run "node app.js start" again.');
 	if (!flags.has('--no-migrate')) await migrate();
 	if (process.env.RER_MOVE_USERS) await movesFromEnvironment();
+	await ownerFromEnvironment(settings);
 
 	const dll = websiteDll();
 	if (!dll) throw new UserError('The website is not built yet. Run "node app.js build" (or "node app.js setup").');
@@ -908,6 +911,31 @@ async function movesFromEnvironment() {
 			fail(`RER_MOVE_USERS ${item}: ${e.message}`);
 		}
 	}
+}
+
+// The account that owns the site when none is set yet (the owner can sell limiteds and has every staff power).
+const DEFAULT_OWNER = 'Cooliguy';
+
+/**
+ * Set the owner on start, for panels without a console: RER_OWNER=<name> makes that account the owner (also
+ * replacing an earlier owner). Without it, an account named Cooliguy becomes owner while no owner is set.
+ * RER_OWNER=none turns this off.
+ */
+async function ownerFromEnvironment(settings) {
+	const asked = (process.env.RER_OWNER || '').trim();
+	if (asked.toLowerCase() === 'none') return;
+	const current = Number(settings.OwnerUserId || 0);
+	if (!asked && current !== 0) return; // an owner is set: keep it
+	const name = asked || DEFAULT_OWNER;
+	const row = await withDb(async (db) => (await db.query('SELECT id, username FROM "user" WHERE lower(username) = lower($1)', [name])).rows[0]).catch(() => null);
+	if (!row) {
+		if (asked) warn(`RER_OWNER: no account named "${name}" yet - sign it up, then restart`);
+		return;
+	}
+	if (Number(row.id) === current) return;
+	settings.OwnerUserId = String(row.id);
+	writeJson(FILE.appsettings, settings);
+	ok(`${row.username} (user id ${row.id}) is the site owner`);
 }
 
 async function update() {

@@ -85,3 +85,21 @@ public class SecretComparerTest
         Assert.False(SecretComparer.SafeEquals(provided, expected));
     }
 }
+
+public class CloudflareAddressesTest
+{
+    [Theory]
+    [InlineData("172.68.1.2", true)]       // 172.64.0.0/13
+    [InlineData("162.158.200.1", true)]    // 162.158.0.0/15
+    [InlineData("2606:4700::1", true)]
+    [InlineData("::ffff:104.16.5.5", true)] // IPv4 written as IPv6
+    [InlineData("127.0.0.1", true)]        // Cloudflare Tunnel on this machine
+    [InlineData("8.8.8.8", false)]
+    [InlineData("172.72.0.1", false)]      // just outside 172.64.0.0/13
+    [InlineData("192.168.1.10", false)]
+    [InlineData("2001:db8::1", false)]
+    public void KnowsCloudflare(string ip, bool trusted)
+    {
+        Assert.Equal(trusted, Roblox.Services.CloudflareAddresses.IsTrustedProxy(System.Net.IPAddress.Parse(ip)));
+    }
+}
