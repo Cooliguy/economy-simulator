@@ -240,3 +240,20 @@ public class EventRobuxGrantRequest
     public string? eventName { get; set; }
     public string? reason { get; set; }
 }
+
+public class ReviewModerationFlagRequest
+{
+    public Roblox.Dto.Moderation.ModerationFlagStatus status { get; set; }
+    public string? note { get; set; }
+}
+
+public class ReviewBanAppealRequest
+{
+    public bool accept { get; set; }
+    public string response { get; set; } = string.Empty;
+}
+
+public class TestTextFilterRequest
+{
+    public string text { get; set; } = string.Empty;
+}

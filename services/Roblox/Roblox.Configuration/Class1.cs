@@ -32,6 +32,8 @@ public class EconomyConfiguration
     public long UsernameChangeTixCost { get; set; } = 1000;
     /// <summary>Tix cost of creating a group.</summary>
     public long GroupCreationTixCost { get; set; } = 100;
+    /// <summary>Cost of adding a role to a group (was 25 Robux).</summary>
+    public long GroupRoleSetTixCost { get; set; } = 25;
     /// <summary>Largest amount of Robux a single event grant may give each recipient.</summary>
     public long EventRobuxMaxAmount { get; set; } = 10000;
     /// <summary>Largest number of recipients a single event grant may target.</summary>
@@ -54,6 +56,8 @@ public static class Configuration
     public static string GroupIconsDirectory { get; set; }
     public static string XmlTemplatesDirectory { get; set; }
     public static string JsonDataDirectory { get; set; }
+    /// <summary>Path of the text filter word list (appsettings "Moderation:FilterListPath", default JsonData/text-filter.json).</summary>
+    public static string TextFilterListPath { get; set; }
     public static string AdminBundleDirectory { get; set; }
     public static string EconomyChatBundleDirectory { get; set; }
     public static string BaseUrl { get; set; }

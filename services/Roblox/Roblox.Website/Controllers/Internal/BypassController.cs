@@ -661,6 +661,20 @@ namespace Roblox.Website.Controllers
             return;
         }
 
+        private async Task FlagAntiCheat(long userId, string reason, string details)
+        {
+            try
+            {
+                await services.moderation.FlagOnce(userId, Dto.Moderation.ModerationFlagSource.AntiCheat, reason,
+                    details, TimeSpan.FromHours(1));
+            }
+            catch (Exception e)
+            {
+                // Flagging must never change what RCC receives.
+                Console.WriteLine("[warning] could not create anti-cheat flag: " + e.Message);
+            }
+        }
+
         [MVC.HttpPost("/Game/ValidateTicket.ashx")]
         public async Task<string> ValidateClientTicketRcc([Required, MVC.FromBody] ValidateTicketRequest request)
         {
@@ -678,6 +692,9 @@ namespace Roblox.Website.Controllers
                     // Either bug or someone broke into RCC
                     Roblox.Metrics.GameMetrics.ReportTicketErrorUserIdNotMatchingTicket(ticketData.userId,
                         request.expectedUserId);
+                    // RE:R: automated anti-cheat never bans. The join is refused and a moderator reviews the flag.
+                    await FlagAntiCheat(ticketData.userId, "Joined a game while claiming to be another user",
+                        $"Ticket belongs to user {ticketData.userId}, client claimed user {request.expectedUserId}. Job {request.gameJobId}");
                     throw new Exception("Ticket userId does not match expected userId");
                 }
                 // From TS: it is possible for a client to spoof username or appearance to be empty string, 
@@ -687,6 +704,8 @@ namespace Roblox.Website.Controllers
                     var userInfo = await services.users.GetUserById(ticketData.userId);
                     if (userInfo.username != request.expectedUsername)
                     {
+                        await FlagAntiCheat(ticketData.userId, "Joined a game with a spoofed username",
+                            $"Client claimed username \"{request.expectedUsername}\". Job {request.gameJobId}");
                         throw new Exception("Ticket username does not match expected username");
                     }
                 }
@@ -698,6 +717,8 @@ namespace Roblox.Website.Controllers
                         $"{Roblox.Configuration.BaseUrl}/Asset/CharacterFetch.ashx?userId={ticketData.userId}";
                     if (request.expectedAppearanceUrl != expectedUrl)
                     {
+                        await FlagAntiCheat(ticketData.userId, "Joined a game with a spoofed character appearance",
+                            $"Client sent appearance URL \"{request.expectedAppearanceUrl}\". Job {request.gameJobId}");
                         throw new Exception("Character URL is bad");
                     }
                 }
@@ -803,7 +824,8 @@ namespace Roblox.Website.Controllers
         [MVC.HttpPost("api/moderation/filtertext/")]
         public dynamic GetModerationText()
         {
-            var text = HttpContext.Request.Form["text"].ToString();
+            // In-game chat goes through here: censor with '#' like the classic client expects.
+            var text = Roblox.Libraries.Moderation.TextFilter.Censor(HttpContext.Request.Form["text"].ToString());
             return new
             {
                 data = new

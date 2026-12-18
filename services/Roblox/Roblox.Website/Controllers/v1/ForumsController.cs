@@ -92,6 +92,7 @@ public class ForumsControllerV1 : ControllerBase
     public async Task ReplyToPost(long postId, [Required, FromBody] CreatePostRequest request)
     {
         FeatureFlags.FeatureCheck(FeatureFlag.ForumsEnabled, FeatureFlag.ForumPostingEnabled);
+        await services.moderation.EnsureAllowed(request.post, "Your post", safeUserSession.userId);
         await services.forums.ReplyToPost(postId, safeUserSession.userId, GetIP(), request.post);
     }
 
@@ -126,6 +127,8 @@ public class ForumsControllerV1 : ControllerBase
     public async Task<dynamic> CreateThread(long subCategoryId, [Required, FromBody] CreateThreadRequest request)
     {
         FeatureFlags.FeatureCheck(FeatureFlag.ForumsEnabled);
+        await services.moderation.EnsureAllowed(request.subject, "The thread title", safeUserSession.userId);
+        await services.moderation.EnsureAllowed(request.post, "Your post", safeUserSession.userId);
         var id = await services.forums.CreateThread(safeUserSession.userId, GetIP(), subCategoryId, request.subject, request.post);
         return new
         {

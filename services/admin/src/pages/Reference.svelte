@@ -30,7 +30,8 @@
 			<h3 class="mt-4">Moderation</h3>
 			<ul>
 				<li>Automated systems never ban on their own. They create a review flag; a human decides.</li>
-				<li>Banned players can submit one appeal per ban from the ban notice page. Review them under <a href="/admin/appeals">Ban Appeals</a>.</li>
+				<li>Banned players can appeal from the ban notice page (one open appeal at a time; after a denial they can appeal the same ban again in 7 days). Review them under <a href="/admin/appeals">Ban Appeals</a>.</li>
+				<li>The anti-cheat and the text filter never ban automatically. They add accounts to the <a href="/admin/moderation/flags">Review Queue</a> for a human decision.</li>
 				<li>Raw IP addresses are never stored or shown. Rate limits and alt-detection use salted, keyed hashes only.</li>
 			</ul>
 		</div>

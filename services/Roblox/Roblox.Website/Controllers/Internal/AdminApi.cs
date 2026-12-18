@@ -20,6 +20,8 @@ using Roblox.Dto.Assets;
 using Roblox.Dto.Avatar;
 using Roblox.Dto.Economy;
 using Roblox.Dto.Groups;
+using Roblox.Dto.Moderation;
+using Roblox.Libraries.Moderation;
 using Roblox.Dto.Staff;
 using Roblox.Dto.Users;
 using Roblox.Exceptions;
@@ -2288,6 +2290,69 @@ Thank you for your understanding,
         return await db.QueryAsync(
             "SELECT g.user_id as \"userId\", u.username, g.amount, g.created_at as \"createdAt\" FROM event_robux_grant g LEFT JOIN \"user\" u ON u.id = g.user_id WHERE g.batch_id = :batch_id ORDER BY u.username",
             new { batch_id = batchId });
+    }
+
+    // ----- RE:R moderation review queue -----
+
+    [HttpGet("moderation/flags"), StaffFilter(Access.ReviewModerationFlags)]
+    public async Task<IEnumerable<ModerationFlagEntry>> GetModerationFlags(ModerationFlagStatus? status = ModerationFlagStatus.Pending,
+        long? userId = null, int limit = 50, int offset = 0)
+    {
+        return await services.moderation.GetFlags(status, userId, offset, limit);
+    }
+
+    [HttpPost("moderation/flags/{flagId:long}/review"), StaffFilter(Access.ReviewModerationFlags)]
+    public async Task ReviewModerationFlag(long flagId, [Required, FromBody] ReviewModerationFlagRequest request)
+    {
+        await services.moderation.ReviewFlag(flagId, userSession.userId, request.status, request.note);
+    }
+
+    [HttpPost("moderation/filter/test"), StaffFilter(Access.ReviewModerationFlags)]
+    public dynamic TestTextFilter([Required, FromBody] TestTextFilterRequest request)
+    {
+        var text = TextFilter.Check(request.text);
+        var identifier = TextFilter.Check(request.text, TextFilterMode.Identifier);
+        return new
+        {
+            text = new { allowed = text.IsAllowed, category = text.Category.ToString(), matched = text.MatchedTerm },
+            username = new { allowed = identifier.IsAllowed, category = identifier.Category.ToString(), matched = identifier.MatchedTerm },
+            censored = TextFilter.Censor(request.text),
+        };
+    }
+
+    [HttpPost("moderation/filter/reload"), StaffFilter(Access.ReviewModerationFlags)]
+    public dynamic ReloadTextFilter()
+    {
+        try
+        {
+            TextFilter.ConfigureFromFile(Roblox.Configuration.TextFilterListPath);
+        }
+        catch (Exception e)
+        {
+            // The previous list stays active if the file is broken.
+            throw new StaffException("Could not reload the filter list (the old list is still active): " + e.Message);
+        }
+        return new { terms = TextFilter.TermCount };
+    }
+
+    // ----- RE:R ban appeals -----
+
+    [HttpGet("appeals"), StaffFilter(Access.ManageAppeals)]
+    public async Task<IEnumerable<BanAppealEntry>> GetBanAppeals(BanAppealStatus? status = BanAppealStatus.Pending, int limit = 50, int offset = 0)
+    {
+        return await services.moderation.GetAppeals(status, offset, limit);
+    }
+
+    [HttpPost("appeals/{appealId:long}/review"), StaffFilter(Access.ManageAppeals)]
+    public async Task ReviewBanAppeal(long appealId, [Required, FromBody] ReviewBanAppealRequest request)
+    {
+        var userId = await db.QuerySingleOrDefaultAsync<long?>("SELECT user_id FROM user_ban_appeal WHERE id = :id", new { id = appealId });
+        if (userId == null)
+            throw new StaffException("Appeal not found");
+        // Same rule as manual bans: only the owner can act on a staff member's appeal.
+        if (await IsStaff(userId.Value) && !StaffFilter.IsOwner(userSession.userId))
+            throw new StaffException("Only the owner can review appeals from staff accounts.");
+        await services.moderation.ReviewAppeal(appealId, userSession.userId, request.accept, request.response);
     }
 
     [HttpGet("players/in-game"), StaffFilter(Access.GetUsersInGame)]

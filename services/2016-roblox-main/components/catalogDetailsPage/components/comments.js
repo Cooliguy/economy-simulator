@@ -68,6 +68,8 @@ const CreateComment = props => {
             return 'You are flood checked. Try again later.';
           case 'Moderated':
             return 'Your comment was moderated. Try again.';
+          case 'Filtered':
+            return 'Your comment contains words that aren\'t allowed on Retro Economy: Redux. Please change it and try again.';
           default:
             return 'An unknown error occurred posting your comment. Error: ' + e.message;
         }

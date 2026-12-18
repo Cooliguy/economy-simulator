@@ -435,10 +435,18 @@ public class WebController : ControllerBase
         FeatureFlags.FeatureCheck(FeatureFlag.AssetCommentsEnabled);
         try
         {
+            await services.moderation.EnsureAllowed(request.text, "Your comment", userSession.userId);
             await services.assets.AddComment(request.assetId, userSession.userId, request.text);
             return new
             {
                 ErrorCode = (string?)null,
+            };
+        }
+        catch (Roblox.Services.Exceptions.TextFilteredException)
+        {
+            return new
+            {
+                ErrorCode = "Filtered",
             };
         }
         catch (ArgumentException e)
@@ -634,6 +642,7 @@ public class WebController : ControllerBase
         await services.cooldown.CooldownCheck("Develop:Upload:StartUserId:" + userSession.userId, TimeSpan.FromSeconds(5));
         // IP flood check too! same limit as userId for now
         await services.cooldown.CooldownCheck("Develop:Upload:StartIp:" + GetIP(), TimeSpan.FromSeconds(5));
+        await services.moderation.EnsureAllowed(request.name, "The name", userSession.userId);
         
         var isClothing =
             request.assetType is Models.Assets.Type.Shirt or Models.Assets.Type.Pants or Models.Assets.Type.TeeShirt;

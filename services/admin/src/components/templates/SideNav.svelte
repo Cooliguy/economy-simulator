@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { link } from "svelte-routing";
-	import { HomeIcon, UsersIcon, BookOpenIcon, PlusCircleIcon, EditIcon, FilePlusIcon, CopyIcon, FolderPlusIcon, RefreshCcwIcon, UploadCloudIcon, CheckSquareIcon, SunriseIcon, FlagIcon,StarIcon, BookIcon, PhoneIcon, ActivityIcon, TabletIcon, TargetIcon, TerminalIcon, GiftIcon } from "svelte-feather-icons";
+	import { HomeIcon, UsersIcon, BookOpenIcon, PlusCircleIcon, EditIcon, FilePlusIcon, CopyIcon, FolderPlusIcon, RefreshCcwIcon, UploadCloudIcon, CheckSquareIcon, SunriseIcon, FlagIcon,StarIcon, BookIcon, PhoneIcon, ActivityIcon, TabletIcon, TargetIcon, TerminalIcon, GiftIcon, AlertTriangleIcon, MessageSquareIcon } from "svelte-feather-icons";
 
 	import SavedPages, { addPage } from "../../stores/saved-pages";
 	import PageEntry from "../saved-pages/PageEntry.svelte";
@@ -90,6 +90,18 @@
 			link: '/admin/events/grant-robux',
 			icon: GiftIcon,
 			permission: 'GrantEventRobux',
+		},
+		{
+			name: 'Review Queue',
+			link: '/admin/moderation/flags',
+			icon: AlertTriangleIcon,
+			permission: 'ReviewModerationFlags',
+		},
+		{
+			name: 'Ban Appeals',
+			link: '/admin/appeals',
+			icon: MessageSquareIcon,
+			permission: 'ManageAppeals',
 		},
 		{
 			name: 'Reports',

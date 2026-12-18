@@ -61,6 +61,7 @@ public class AccountInformationControllerV1 : ControllerBase
             throw new BadRequestException(0, "BadRequest");
         }
 
+        await services.moderation.EnsureAllowed(request.description, "Your description", safeUserSession.userId);
         await services.users.SetUserDescription(safeUserSession.userId, request.description);
     }
 

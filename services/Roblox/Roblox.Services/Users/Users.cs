@@ -309,17 +309,11 @@ public class UsersService : ServiceBase, IService
             if (normalizedName[i-1] == ' ' && normalizedName[i] == ' ') return false;
         }
 
-        // world filter, removing spaces and other words
-        var lowerName = string.Join("", nameToCheck.ToLower().Split(" "));
-        if (lowerName.Contains("nigg") || lowerName.Contains("n1gg") || lowerName.Contains("niigg") || lowerName.Contains("n11gg"))
+        // RE:R text filter (Roblox.Libraries/Json/text-filter.json), in identifier mode: usernames have no word
+        // boundaries, so slurs and longer profanity are matched anywhere, including leetspeak and look-alike letters.
+        if (!Roblox.Libraries.Moderation.TextFilter.Check(nameToCheck, Roblox.Libraries.Moderation.TextFilterMode.Identifier).IsAllowed)
             return false;
-        if (lowerName.Contains("porn") || lowerName.Contains("p0rn"))
-            return false;
-        if (lowerName.Contains("kike") || lowerName.Contains("goy"))
-            return false;
-        if (lowerName.Contains("tranny") || lowerName.Contains("fag") || lowerName.Contains("goblina") || lowerName.Contains("dyke") || lowerName.Contains("dick") || lowerName.Contains("cock") || lowerName.Contains("c0ck") || lowerName.Contains("d1ck") || lowerName.Contains("hitler") || lowerName.Contains("hitier"))
-            return false;
-        
+
         // mod blocked
         var blocked = await IsBadUsername(nameToCheck);
         if (blocked)

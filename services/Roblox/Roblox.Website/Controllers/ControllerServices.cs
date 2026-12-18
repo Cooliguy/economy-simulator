@@ -24,5 +24,6 @@ namespace Roblox.Website.Controllers
         public CooldownService cooldown { get; } = new();
         public RobloxApi robloxApi { get; } = new();
         public ChatService chat { get; } = new();
+        public ModerationService moderation { get; } = new();
     }
 }

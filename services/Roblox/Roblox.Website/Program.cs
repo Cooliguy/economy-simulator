@@ -66,6 +66,12 @@ Roblox.Configuration.GroupIconsDirectory = configuration.GetSection("Directories
 Roblox.Configuration.PublicDirectory = configuration.GetSection("Directories:Public").Value;
 Roblox.Configuration.XmlTemplatesDirectory = configuration.GetSection("Directories:XmlTemplates").Value;
 Roblox.Configuration.JsonDataDirectory = configuration.GetSection("Directories:JsonData").Value;
+// Text filter: refuse to start without a word list rather than silently running unfiltered.
+var textFilterPath = configuration.GetSection("Moderation:FilterListPath").Value;
+if (string.IsNullOrWhiteSpace(textFilterPath))
+    textFilterPath = Path.Combine(Roblox.Configuration.JsonDataDirectory ?? "", "text-filter.json");
+Roblox.Configuration.TextFilterListPath = textFilterPath;
+Roblox.Libraries.Moderation.TextFilter.ConfigureFromFile(textFilterPath);
 Roblox.Configuration.AdminBundleDirectory = configuration.GetSection("Directories:AdminBundle").Value;
 Roblox.Configuration.EconomyChatBundleDirectory = configuration.GetSection("Directories:EconomyChatBundle").Value;
 Roblox.Configuration.BaseUrl = configuration.GetSection("BaseUrl").Value;

@@ -95,6 +95,7 @@ public class UsersControllerV1 : ControllerBase
     [HttpPatch("users/{userId:long}/status")]
     public async Task SetUserStatus([Required, FromBody] SetStatusRequest request)
     {
+        await services.moderation.EnsureAllowed(request.status, "Your status", userSession.userId);
         try
         {
             await services.users.SetUserStatus(userSession.userId, request.status);
