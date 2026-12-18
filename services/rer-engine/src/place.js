@@ -54,6 +54,11 @@ const SETTING_RANGES = Object.freeze({
 });
 
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+
+// Works in Node (game server) and in the browser (the game app's builder), so no Buffer here.
+const utf8Length = (s) => (typeof Buffer !== 'undefined' ? Buffer.byteLength(s, 'utf8') : new TextEncoder().encode(s).length);
+const isBytes = (v) => (typeof Buffer !== 'undefined' && Buffer.isBuffer(v)) || v instanceof Uint8Array;
+const bytesToString = (v) => (typeof Buffer !== 'undefined' && Buffer.isBuffer(v) ? v.toString('utf8') : new TextDecoder().decode(v));
 const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
 class PlaceError extends Error {
@@ -181,7 +186,7 @@ function normalizeScript(s, i, errors, ids) {
 	if (typeof source !== 'string') {
 		errors.push(`${label}.source must be text`);
 		source = '';
-	} else if (Buffer.byteLength(source, 'utf8') > LIMITS.maxScriptBytes) {
+	} else if (utf8Length(source) > LIMITS.maxScriptBytes) {
 		errors.push(`${label}.source is larger than ${LIMITS.maxScriptBytes / 1024} KB`);
 	}
 	if (s.enabled !== undefined && typeof s.enabled !== 'boolean') errors.push(`${label}.enabled must be true or false`);
@@ -196,9 +201,9 @@ function validatePlace(input) {
 	const errors = [];
 	let doc = input;
 	try {
-		if (Buffer.isBuffer(doc)) doc = doc.toString('utf8');
+		if (isBytes(doc)) doc = bytesToString(doc);
 		if (typeof doc === 'string') {
-			if (Buffer.byteLength(doc, 'utf8') > LIMITS.maxBytes) return { ok: false, errors: [`place is larger than ${LIMITS.maxBytes / 1024 / 1024} MB`] };
+			if (utf8Length(doc) > LIMITS.maxBytes) return { ok: false, errors: [`place is larger than ${LIMITS.maxBytes / 1024 / 1024} MB`] };
 			doc = JSON.parse(doc.charCodeAt(0) === 0xfeff ? doc.slice(1) : doc);
 		}
 	} catch (e) {

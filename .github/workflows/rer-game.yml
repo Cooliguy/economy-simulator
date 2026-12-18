@@ -1,0 +1,61 @@
+# Tests the RE:R engine, game server and game app, and builds the Windows installer for the app.
+# The installer is attached to the run as an artifact (Actions > this run > Artifacts). Put a copy somewhere public
+# and set Rer:ClientDownloadUrl in appsettings.json so the website's "Download the app" link points at it.
+name: RE:R game
+
+on:
+  push:
+    paths:
+      - 'services/rer-engine/**'
+      - 'services/rer-game-server/**'
+      - 'services/rer-client/**'
+      - '.github/workflows/rer-game.yml'
+  pull_request:
+    paths:
+      - 'services/rer-engine/**'
+      - 'services/rer-game-server/**'
+      - 'services/rer-client/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Engine tests
+        working-directory: services/rer-engine
+        run: npm ci && npm test
+      - name: Game server tests
+        working-directory: services/rer-game-server
+        run: npm ci && npm test
+      - name: App tests
+        working-directory: services/rer-client
+        run: npm ci && npm test
+
+  windows-installer:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install engine
+        working-directory: services/rer-engine
+        run: npm ci --omit=dev
+      - name: Build installer
+        working-directory: services/rer-client
+        run: |
+          npm ci
+          npm run dist:win
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RE-R-Setup
+          path: services/rer-client/release/*.exe
+          if-no-files-found: error

@@ -1,0 +1,91 @@
+{
+  "name": "rer-client",
+  "productName": "RE:R",
+  "version": "1.0.0",
+  "private": true,
+  "description": "The Retro Economy: Redux game app: play games and build your own.",
+  "main": "src/main/main.js",
+  "license": "MIT",
+  "author": "Retro Economy: Redux",
+  "scripts": {
+    "build": "node build.js",
+    "start": "node build.js && electron .",
+    "test": "node --test test/*.test.js",
+    "dist:win": "node build.js && electron-builder --win nsis --x64 --publish never",
+    "dist:dir": "node build.js && electron-builder --dir --publish never"
+  },
+  "dependencies": {
+    "rer-engine": "file:../rer-engine",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@codemirror/commands": "^6.8.0",
+    "@codemirror/language": "^6.11.0",
+    "@codemirror/legacy-modes": "^6.5.0",
+    "@codemirror/state": "^6.5.0",
+    "@codemirror/view": "^6.38.0",
+    "@lezer/highlight": "^1.2.1",
+    "codemirror": "^6.0.2",
+    "electron": "^45.0.0",
+    "electron-builder": "^26.0.0",
+    "esbuild": "^0.28.0",
+    "three": "^0.187.0"
+  },
+  "build": {
+    "appId": "net.retroeconomyredux.app",
+    "productName": "RE-R",
+    "copyright": "Retro Economy: Redux",
+    "directories": {
+      "output": "release",
+      "buildResources": "assets"
+    },
+    "files": [
+      "dist/**",
+      "src/main/**",
+      "assets/icon.png",
+      "package.json"
+    ],
+    "protocols": [
+      {
+        "name": "RE:R game link",
+        "schemes": [
+          "rbxrer"
+        ]
+      }
+    ],
+    "fileAssociations": [
+      {
+        "ext": "rerplace",
+        "name": "RE:R place",
+        "description": "RE:R place file"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.png",
+      "artifactName": "RE-R-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "RE:R",
+      "uninstallDisplayName": "RE:R"
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "Game",
+      "icon": "assets/icon.png"
+    }
+  }
+}
