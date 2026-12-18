@@ -57,7 +57,7 @@ const SellItemCurrency = props => {
         if ((newValue > 1000000 || newValue < 2 || isNaN(newValue)) && !isFree) {
           if (e.currentTarget.value !== '')
             setFeedback(
-              currency === 1 ? 'Price must be 0 (free) or between 2 and 1,000,000 Robux' : 'Price must be 0 (free) or between 2 and 1,000,000 Tix'
+              currency === 1 ? 'Price must be 0 (free) or between 2 and 1,000,000 Rebux' : 'Price must be 0 (free) or between 2 and 1,000,000 Tix'
             );
           setPrice(e.currentTarget.value);
         }else {
@@ -99,7 +99,7 @@ const SellItem = props => {
       <h3>Sell this Item</h3>
       <hr className='mt-0 mb-2' />
       <p className='ps-2 pe-2'>Check the box below and enter a Tix price if you want to sell this item in the Retro Economy: Redux catalog. Uncheck the box to remove the item from catalog.</p>
-      <p className='ps-2 pe-2 text-muted'>Creator items are sold for Tix. Robux prices are reserved for official and event-exclusive items.</p>
+      <p className='ps-2 pe-2 text-muted'>Creator items are sold for Tix. Rebux prices are reserved for official and event-exclusive items.</p>
     </div>
     <div>
       <input type='checkbox' disabled={store.locked} checked={store.isForSale} onChange={e => {

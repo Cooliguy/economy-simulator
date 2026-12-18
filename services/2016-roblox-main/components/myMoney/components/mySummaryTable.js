@@ -52,7 +52,7 @@ const MySummaryTable = props => {
       </div>
     </div>
     <div className='col-12'>
-      <p className='mb-0 fw-600'><Robux inline={true}></Robux> Robux</p>
+      <p className='mb-0 fw-600'><Robux inline={true}></Robux> Rebux</p>
     </div>
     <div className='col-12'>
       <Table

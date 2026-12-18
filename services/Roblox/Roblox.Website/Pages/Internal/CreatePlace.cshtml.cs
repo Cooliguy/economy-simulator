@@ -66,7 +66,7 @@ public class CreatePlace : RobloxPageModel
         var economyTotals = await services.economy.GetTransactionTotals(userId, TimeSpan.FromDays(30));
         if (Math.Abs(economyTotals.purchaseTotal) < 100)
         {
-            log.Info("user has spent less than 100 robux in the past month");
+            log.Info("user has spent less than 100 Rebux in the past month");
             return false;
         }
 

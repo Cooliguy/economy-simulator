@@ -422,10 +422,10 @@ public class TradesService : ServiceBase, IService
         {SendTradeErrorCodes.Generic, "BadRequest"},
         {SendTradeErrorCodes.NoOffers, "The trade request should include offers"},
         {SendTradeErrorCodes.CannotTradeWithSelf, "Cannot trade with yourself"},
-        {SendTradeErrorCodes.TooMuchRobux, "Too many Robux in one side of the offer"},
-        {SendTradeErrorCodes.TooLittleRobux, "Cannot add negative Robux amounts to a trade"},
+        {SendTradeErrorCodes.TooMuchRobux, "Too many Rebux in one side of the offer"},
+        {SendTradeErrorCodes.TooLittleRobux, "Cannot add negative Rebux amounts to a trade"},
         {SendTradeErrorCodes.CannotTrade, "The user cannot trade"},
-        {SendTradeErrorCodes.InsufficientRobux, "You have insufficient Robux to make this offer"},
+        {SendTradeErrorCodes.InsufficientRobux, "You have insufficient Rebux to make this offer"},
         {
             SendTradeErrorCodes.FloodCheck,
             "You are sending too many trade requests. Please slow down and try again later."
@@ -473,14 +473,14 @@ public class TradesService : ServiceBase, IService
         // if applicable, confirm requester has enough robux
         if (offer.robux != null)
         {
-            log.Info("offering {0} robux",offer.robux);
+            log.Info("offering {0} Rebux",offer.robux);
             var userRobux = await db.QuerySingleOrDefaultAsync<UserEconomy>(
                 "SELECT balance_robux as robux FROM user_economy WHERE user_id = :id", new
                 {
                     id = offer.userId,
                 });
             logic.Requires(SendTradeErrorCodes.InsufficientRobux, userRobux.robux >= offer.robux);
-            log.Info("has enough robux to make this offer");
+            log.Info("has enough Rebux to make this offer");
         }
 
         // make sure user isn't in the cooldown
@@ -518,14 +518,14 @@ public class TradesService : ServiceBase, IService
 
             if (request.robux != null)
             {
-                log.Info("requesting {0} robux", request.robux);
+                log.Info("requesting {0} Rebux", request.robux);
                 var maxRobux = totalRequestedRap * 0.5;
                 logic.Requires(SendTradeErrorCodes.TooMuchRobux, request.robux <= maxRobux);
             }
 
             if (offer.robux != null)
             {
-                log.Info("offering {0} robux",offer.robux);
+                log.Info("offering {0} Rebux",offer.robux);
                 var maxRobux = totalOfferedRap * 0.5;
                 logic.Requires(SendTradeErrorCodes.TooMuchRobux, offer.robux <= maxRobux);
             }
@@ -650,7 +650,7 @@ public class TradesService : ServiceBase, IService
                 log.Info("offerRobux = {0}", offerRobux);
                 var bal = await ec.GetUserRobux(offerUserId);
                 logic.Requires(SendTradeErrorCodes.Generic, bal >= offerRobux);
-                log.Info("user offering has enough robux");
+                log.Info("user offering has enough Rebux");
             }
 
             // Request
@@ -660,7 +660,7 @@ public class TradesService : ServiceBase, IService
                 log.Info("requestRobux = {0}", requestRobux);
                 var bal = await ec.GetUserRobux(requestUserId);
                 logic.Requires(SendTradeErrorCodes.Generic, bal >= requestRobux);
-                log.Info("user requesting has enough robux");
+                log.Info("user requesting has enough Rebux");
             }
             // confirm ownership
             var assets = (await GetTradeItems(tradeId)).ToList();
@@ -714,11 +714,11 @@ public class TradesService : ServiceBase, IService
                 // TODO: We need to add transactions here
                 // Robux that request is giving to offer person
                 // Deduct
-                log.Info("subtract request robux {0} from {1}", requestRobux.Value, requestUserId);
+                log.Info("subtract request Rebux {0} from {1}", requestRobux.Value, requestUserId);
                 await ec.DecrementCurrency(requestUserId, CurrencyType.Robux, requestRobux.Value);
                 // Give 70% to other user
                 var percentToOtherUser = (long)Math.Truncate((decimal) (requestRobux * 0.7));
-                log.Info("transferring request robux {0} to {1}", percentToOtherUser, offerUserId);
+                log.Info("transferring request Rebux {0} to {1}", percentToOtherUser, offerUserId);
                 await ec.IncrementCurrency(offerUserId, CurrencyType.Robux, percentToOtherUser);
             }
             
@@ -727,11 +727,11 @@ public class TradesService : ServiceBase, IService
                 // TODO: We need to add transactions here
                 // Robux that offer is giving to request person
                 // Deduct
-                log.Info("subtract offer robux {0} from {1}", offerRobux, offerUserId);
+                log.Info("subtract offer Rebux {0} from {1}", offerRobux, offerUserId);
                 await ec.DecrementCurrency(offerUserId, CurrencyType.Robux, offerRobux.Value);
                 // Give 70% to other user
                 var percentToOtherUser = (long)Math.Truncate((decimal) (offerRobux * 0.7));
-                log.Info("transferring offer robux {0} to {1}", percentToOtherUser, requestUserId);
+                log.Info("transferring offer Rebux {0} to {1}", percentToOtherUser, requestUserId);
                 await ec.IncrementCurrency(requestUserId, CurrencyType.Robux, percentToOtherUser);
             }
             

@@ -1300,7 +1300,7 @@ public class AdminApiController : ControllerBase
                     {
                         "#",
                         "Date",
-                        logType == "robux" ? "Robux Amount" : "Tix Amount",
+                        logType == "robux" ? "Rebux Amount" : "Tix Amount",
                         "UserID",
                         "Username",
                         "Author ID",
@@ -1377,9 +1377,9 @@ public class AdminApiController : ControllerBase
     {
         // temporary
         if (!StaffFilter.IsOwner(userSession.userId))
-            throw new StaffException("Cannot give Robux to this user");
+            throw new StaffException("Cannot give Rebux to this user");
         if (request.robux is <= 0 or > 10000000)
-            throw new StaffException("Invalid robux amount. Must be between 1 and 10M (inclusive)");
+            throw new StaffException("Invalid Rebux amount. Must be between 1 and 10M (inclusive)");
 
         await db.ExecuteAsync("UPDATE user_economy SET balance_robux = balance_robux + :amt WHERE user_id = :user_id",
             new
@@ -1777,7 +1777,7 @@ Thank you for your understanding,
 
         // Retro Economy: Redux - only the owner and staff with SetRobuxPrice may price items in Robux.
         if (request.priceRobux is > 0 && !StaffFilter.IsOwner(safeUserSession.userId) && !permissions.Contains(Access.SetRobuxPrice))
-            throw new StaffException("You do not have permission to price items in Robux");
+            throw new StaffException("You do not have permission to price items in Rebux");
 
         if (!StaffFilter.IsOwner(safeUserSession.userId))
         {
@@ -2266,7 +2266,7 @@ Thank you for your understanding,
         {
             var result = await services.economy.GrantEventRobux(ids, request.amount, request.eventName ?? "",
                 request.reason ?? "", safeUserSession.userId);
-            Writer.Info(LogGroup.AdminApi, "user {0} granted {1} event Robux each to {2} users (event: {3}, batch {4})",
+            Writer.Info(LogGroup.AdminApi, "user {0} granted {1} event Rebux each to {2} users (event: {3}, batch {4})",
                 safeUserSession.userId, request.amount, result.userIds.Count(), request.eventName, result.batchId);
             return result;
         }

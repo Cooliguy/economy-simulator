@@ -28,7 +28,7 @@ const Tix = props => {
   const s = useTicketStyles();
   return <>
     {props.prefix ? <span className={s.text + ' ' + s.prefix}>{props.prefix}</span> : null}
-    <span className={s.image} role='img' aria-label='Tix' title='Tix'></span>
+    <span className={s.image} role='img' aria-label='Tix' title='Tix (T$)'></span>
     <span className={s.text}>{props.children}</span>
   </>
 }

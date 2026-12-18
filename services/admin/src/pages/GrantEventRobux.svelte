@@ -70,7 +70,7 @@
 			return;
 		}
 		if (body.amount <= 0) {
-			errorMessage = "Enter a Robux amount greater than zero.";
+			errorMessage = "Enter a Rebux amount greater than zero.";
 			return;
 		}
 		disabled = true;
@@ -80,7 +80,7 @@
 				preview = d.data;
 				if (preview.recipientCount === 0) errorMessage = "No players matched.";
 				else if (preview.recipientCount > preview.maxRecipients) errorMessage = `Too many recipients (${preview.recipientCount}). The limit per grant is ${preview.maxRecipients}.`;
-				else if (body.amount > preview.maxAmount) errorMessage = `The most Robux per player in one grant is ${preview.maxAmount}.`;
+				else if (body.amount > preview.maxAmount) errorMessage = `The most Rebux per player in one grant is ${preview.maxAmount}.`;
 				else confirming = true;
 			})
 			.catch((e) => (errorMessage = e.message))
@@ -94,7 +94,7 @@
 			.post("/events/grant-robux", buildRequest())
 			.then((d) => {
 				const skipped = d.data.skippedUserIds?.length || 0;
-				successMessage = `Granted ${d.data.amountEach} Robux to ${d.data.userIds.length} player(s) (${d.data.totalAmount} total).` + (skipped ? ` Skipped ${skipped} inactive/banned account(s).` : "");
+				successMessage = `Granted ${d.data.amountEach} Rebux to ${d.data.userIds.length} player(s) (${d.data.totalAmount} total).` + (skipped ? ` Skipped ${skipped} inactive/banned account(s).` : "");
 				confirming = false;
 				preview = undefined;
 				loadLog();
@@ -123,14 +123,14 @@
 </style>
 
 <svelte:head>
-	<title>Grant Event Robux</title>
+	<title>Grant Event Rebux</title>
 </svelte:head>
 
 <Main>
 	<div class="row">
 		<div class="col-12">
-			<h1>Grant Event Robux</h1>
-			<p>Robux are a rare, event-only currency in Retro Economy: Redux. Use this tool for tournaments, seasonal events and special occasions. Every grant is recorded in the audit log below.</p>
+			<h1>Grant Event Rebux</h1>
+			<p>Rebux are a rare, event-only currency in Retro Economy: Redux. Use this tool for tournaments, seasonal events and special occasions. Every grant is recorded in the audit log below.</p>
 			{#if errorMessage}<p class="err">{errorMessage}</p>{/if}
 			{#if successMessage}<p class="ok">{successMessage}</p>{/if}
 		</div>
@@ -140,7 +140,7 @@
 			<input id="event-name" class="form-control" maxlength="100" placeholder="Winter Tournament 2026" bind:value={eventName} {disabled} />
 		</div>
 		<div class="col-12 col-lg-6">
-			<label for="event-amount">Robux per player</label>
+			<label for="event-amount">Rebux per player</label>
 			<input id="event-amount" class="form-control" type="number" min="1" bind:value={amount} {disabled} />
 		</div>
 		<div class="col-12 mt-2">
@@ -183,7 +183,7 @@
 				<p class="mb-1">First {preview.sample.length}:</p>
 				<p>{preview.sample.map((c) => c.username).join(", ")}</p>
 				{#if confirming}
-					<button class="btn btn-success" {disabled} on:click|preventDefault={doGrant}>Confirm and grant Robux</button>
+					<button class="btn btn-success" {disabled} on:click|preventDefault={doGrant}>Confirm and grant Rebux</button>
 					<button class="btn btn-secondary ms-2" {disabled} on:click|preventDefault={() => (confirming = false)}>Cancel</button>
 				{/if}
 			</div>

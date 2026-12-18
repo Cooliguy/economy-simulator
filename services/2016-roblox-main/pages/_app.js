@@ -36,12 +36,10 @@ if (typeof window !== 'undefined') {
      Keep your account safe! Do not paste any text here.
 
      If someone is asking you to paste text here then you're
-     giving someone access to your account, your gear, and
-     your ROBUX.
+     giving someone access to your account, your gear, your
+     Rebux (R$) and your Tix (T$).
 
-     To learn more about keeping your account safe you can go to
-
-     https://en.help.roblox.com/hc/en-us/articles/203313380-Account-Security-Theft-Keeping-your-Account-Safe-`);
+     Staff will never ask for your password or for you to paste code here.`);
 }
 
 function RobloxApp({ Component, pageProps }) {

@@ -1,12 +1,14 @@
 RETRO ECONOMY: REDUX (RE:R)
 ===========================
 A community-focused 2016 revival with a gameplay-first economy:
-* Tix are the everyday currency: earned by playing on live servers (2 Tix/min after 3 minutes, up to 120 per session
+* Tix (T$) are the everyday currency: earned by playing on live servers (2 Tix/min after 3 minutes, up to 120 per session
   and 600 per day), 10 daily login Tix, and 1 Tix per unique daily visitor for game creators. Tunable under "Economy"
   in appsettings.json.
-* Robux are rare: nobody earns them automatically. Staff award them for events from Admin > Grant Event Robux (audit
-  logged). Only the owner (OwnerUserId) and staff with "SetRobuxPrice"/"MakeItemLimited" can price items in Robux or
-  release Limiteds. Anyone can sell their own creations for Tix. The Robux/Tix currency exchange is closed.
+* Rebux (R$) are rare: nobody earns them automatically. Staff award them for events from Admin > Grant Event Rebux
+  (audit logged). Only the owner (OwnerUserId) and staff with "SetRobuxPrice"/"MakeItemLimited" can price items in
+  Rebux or release Limiteds. Anyone can sell their own creations for Tix. The Rebux/Tix currency exchange is closed.
+  Note: in code, the database and the API, Rebux are still called "robux" (e.g. balance_robux, CurrencyType.Robux,
+  permission SetRobuxPrice) and Tix "tickets". Only the names players and staff see were changed.
 * Moderation: a configurable text filter (Roblox.Libraries/Json/text-filter.json), a human review queue instead of
   automatic bans, and ban appeals.
 
@@ -42,7 +44,7 @@ Postgresql (13+) and redis are required. If you're on windows, you will need to 
 
 6. Open "services/2016-roblox-main/docs/get-started.md" and follow the guide for setting up 2016-roblox (this is the frontend). You should change the "https://{0}.roblox.com{1}" api format to "http://localhost:5000/apisite/{0}{1}"
 
-7. Register an account, then copy your user id and put it in "OwnerUserId" (inside appsettings). The owner implicitly has every staff permission and is the only account (besides staff you grant "MakeItemLimited"/"SetRobuxPrice") that can release Limited items or price items in Robux. ctrl+c the "dotnet run" command to close it, then run it again to start the site back up. You should now be able to go to "http://localhost:5000/admin/" for admin stuff.
+7. Register an account, then copy your user id and put it in "OwnerUserId" (inside appsettings). The owner implicitly has every staff permission and is the only account (besides staff you grant "MakeItemLimited"/"SetRobuxPrice") that can release Limited items or price items in Rebux. ctrl+c the "dotnet run" command to close it, then run it again to start the site back up. You should now be able to go to "http://localhost:5000/admin/" for admin stuff.
 
 8. In order to upload things, you will have to start up the "asset validation service". Go into "services/AssetValidationServiceV2" in a terminal and run:
    AVS_AUTHORIZATION="<same value as AssetValidation:Authorization in appsettings>" go run main.go

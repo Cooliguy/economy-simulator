@@ -756,7 +756,7 @@ public class WebController : ControllerBase
                 // check if has enough
                 var balance = await services.economy.GetBalance(creatorType, creatorId);
                 if (balance.robux < 350)
-                    throw new BadRequestException(0, "Not enough Robux for purchase");
+                    throw new BadRequestException(0, "Not enough Rebux for purchase");
                 // validate auto
                 var stream = request.file.OpenReadStream();
                 var ok = await services.assets.IsAudioValid(stream);

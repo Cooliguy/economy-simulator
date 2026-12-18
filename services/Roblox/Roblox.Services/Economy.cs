@@ -496,7 +496,7 @@ public class EconomyService : ServiceBase, IService
     {
         var config = Configuration.Economy;
         if (amount <= 0 || amount > config.EventRobuxMaxAmount)
-            throw new ArgumentException($"Amount must be between 1 and {config.EventRobuxMaxAmount} Robux");
+            throw new ArgumentException($"Amount must be between 1 and {config.EventRobuxMaxAmount} Rebux");
         eventName = eventName?.Trim() ?? string.Empty;
         reason = reason?.Trim() ?? string.Empty;
         if (eventName.Length is < 3 or > 100)

@@ -76,7 +76,7 @@ const NewPositionModal = props => {
           <select disabled={locked} value={currency} onChange={(v) => {
             setCurrency(parseInt(v.currentTarget.value, 10));
           }}>
-            <option value={1}>Robux</option>
+            <option value={1}>Rebux</option>
             <option value={2}>Tix</option>
           </select>
         </td>
@@ -96,7 +96,7 @@ const NewPositionModal = props => {
                 setFeedback(null);
               }} />
               <select value={currency === 1 ? 2 : 1} disabled={true}>
-                <option value={1}>Robux</option>
+                <option value={1}>Rebux</option>
                 <option value={2}>Tix</option>
               </select>
             </td>

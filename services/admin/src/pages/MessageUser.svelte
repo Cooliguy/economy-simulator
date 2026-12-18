@@ -38,12 +38,12 @@ ${itemRbFooter}`,
 		{
 			name: "Won Giveaway",
 			subject: "Giveaway Award",
-			placeholders: ["[Item Name or Robux Amount Here]"],
+			placeholders: ["[Item Name or Rebux Amount Here]"],
 			message: `Hello,
             
 Congratulations on winning our giveaway! You have been awarded with the following prize:
 
-[Item Name or Robux Amount Here]
+[Item Name or Rebux Amount Here]
 
 The prize has already been awarded to your account, so you do not have to do anything to claim it.
 

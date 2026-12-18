@@ -86,7 +86,7 @@
 			permission: 'ManageApplications',
 		},
 		{
-			name: 'Grant Event Robux',
+			name: 'Grant Event Rebux',
 			link: '/admin/events/grant-robux',
 			icon: GiftIcon,
 			permission: 'GrantEventRobux',

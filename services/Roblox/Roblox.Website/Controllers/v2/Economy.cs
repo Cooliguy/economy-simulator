@@ -242,7 +242,7 @@ public class EconomyControllerV2 : ControllerBase
     /// </summary>
     private static void CurrencyExchangeClosed()
     {
-        throw new RobloxException(400, 0, "The Tix/Robux exchange is closed. Earn Tix by playing games; Robux are awarded at events.");
+        throw new RobloxException(400, 0, "The Tix/Rebux exchange is closed. Earn Tix by playing games; Rebux are awarded at events.");
     }
 
     private void FeatureCheckCurrencyExchange()

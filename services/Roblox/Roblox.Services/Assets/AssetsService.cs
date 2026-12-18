@@ -1922,7 +1922,7 @@ WHERE asset_type = :asset_type AND asset.id < :id AND NOT asset.is_18_plus ORDER
             var balance = await db.QuerySingleOrDefaultAsync<UserEconomy>(
                 "SELECT balance_robux as robux FROM user_economy WHERE user_id =:id", new {id = contextUserId});
             if (balance.robux < bidAmount)
-                throw new ArgumentException("User does not enough Robux to purchase this ad");
+                throw new ArgumentException("User does not enough Rebux to purchase this ad");
             // Start the ad
             await db.ExecuteAsync(
                 "UPDATE asset_advertisement SET updated_at = :updated_at, bid_amount_robux_all = bid_amount_robux_all + :amt, bid_amount_robux_last_run = :amt, impressions_last_run = 0, clicks_last_run = 0, bid_amount_tix_last_run = 0 WHERE id = :id",

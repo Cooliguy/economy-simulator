@@ -82,12 +82,12 @@ const AssetListAdEntry = props => {
       runMenuOpen ? <div className='row'>
         {feedback && <div className='col-12'><p className='text-danger'>{feedback}</p></div>}
         <div className='col-12'>
-          <span className={s.bidLabel}>Bid in Robux: </span><input disabled={locked} ref={amountRef} type='text' className='p-1'/>
+          <span className={s.bidLabel}>Bid in Rebux: </span><input disabled={locked} ref={amountRef} type='text' className='p-1'/>
           <ActionButton disabled={locked} label='Bid' className={buttonStyles.buyButton + ' ' + buttonStyles.normal + ' ' + s.btn} divClassName={s.btn} onClick={() => {
             if (locked) return;
             setFeedback(null);
             let num = parseInt(amountRef.current.value, 10);
-            if (!Number.isSafeInteger(num) || num < 0) return setFeedback('Invalid Robux amount.');
+            if (!Number.isSafeInteger(num) || num < 0) return setFeedback('Invalid Rebux amount.');
             setLocked(true);
             bidOnAd({
               adId: ad.id,

@@ -17,10 +17,10 @@ const TabSelector = props => {
         },
       },
       {
-        name: 'My TX Positions',
+        name: 'My T$ Positions',
         url: '#',
         onClick: (v) => {
-          store.setTab('My TX Positions');
+          store.setTab('My T$ Positions');
         },
       },
     ]} />

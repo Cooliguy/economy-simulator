@@ -1104,7 +1104,7 @@ public class UsersService : ServiceBase, IService
     public async Task SetPriceOfUserAsset(long userAssetId, long userId, long newPrice)
     {
         if (newPrice < 1 && newPrice != 0)
-            throw new ArgumentException("Price must be at least 1 Robux or 0");
+            throw new ArgumentException("Price must be at least 1 Rebux or 0");
 
         await InTransaction(async _ =>
         {

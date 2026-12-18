@@ -106,7 +106,7 @@ public class ItemConfigurationV1 : ControllerBase
         
         if (request.priceInRobux != 0 && (request.priceInRobux is > 1000000 or < 2))
         {
-            throw new BadRequestException(0, "Bad robux price");
+            throw new BadRequestException(0, "Bad Rebux price");
         }
 
         if (request.priceInTickets is 0)
@@ -120,7 +120,7 @@ public class ItemConfigurationV1 : ControllerBase
         }
         
         if (request.priceInRobux is > 0 && !await CanSetRobuxPrice(safeUserSession.userId))
-            throw new BadRequestException(0, "Robux prices are reserved for official and event items. Please price your item in Tix.");
+            throw new BadRequestException(0, "Rebux prices are reserved for official and event items. Please price your item in Tix.");
 
         var details = await services.assets.GetAssetCatalogInfo(assetId);
         if (!sellableAssetTypes.Contains(details.assetType))

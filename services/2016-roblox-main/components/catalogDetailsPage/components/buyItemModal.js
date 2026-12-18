@@ -106,7 +106,7 @@ const ModalButtons = props => {
     case 'INSUFFICIENT_FUNDS':
       return <div className={`row ${s.badPurchaseRow}`}>
         <div className='col-6 pe-0 offset-1'>
-          <ActionButton className={s.buyButton} label='Purchase ROBUX' onClick={() => {
+          <ActionButton className={s.buyButton} label='Purchase REBUX' onClick={() => {
             modalStore.closePurchaseModal();
             window.location.href = '/'
           }}/>
@@ -224,9 +224,9 @@ const BuyItemModal = props => {
 
   const AfterTransactionBalance = () => {
     if (modalStore.currency === 1) {
-      return <p className={s.footerText}>Your balance after this transaction will be R${newBalance.toLocaleString()} robux.</p>
+      return <p className={s.footerText}>Your balance after this transaction will be R${newBalance.toLocaleString()} Rebux.</p>
     }
-    return <p className={s.footerText}>Your balance after this transaction will be T${newBalance.toLocaleString()} tix.</p>
+    return <p className={s.footerText}>Your balance after this transaction will be T${newBalance.toLocaleString()} Tix.</p>
   }
 
   return <div className={s.modalBg}>

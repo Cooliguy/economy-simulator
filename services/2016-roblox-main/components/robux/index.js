@@ -25,7 +25,7 @@ const Robux = props => {
   const s = useRobuxStyles();
   return <>
     {props.prefix ? <span className={s.text + ' ' + s.prefix}>{props.prefix}</span> : null}
-    <span className={s.image}></span>
+    <span className={s.image} role='img' aria-label='Rebux' title='Rebux (R$)'></span>
     <span className={s.text}>{props.children}</span>
   </>
 }
