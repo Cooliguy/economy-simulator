@@ -78,6 +78,8 @@ public static class Configuration
     public static string RerClientDownloadUrl { get; set; } = string.Empty;
     /// <summary>"ws" or "wss": how the game app connects to game servers. Use wss when game ports sit behind TLS.</summary>
     public static string RerGameSocketScheme { get; set; } = "ws";
+    /// <summary>False (default): game apps connect through the website's relay. True: straight to the game server.</summary>
+    public static bool RerGameConnectionDirect { get; set; }
     /// <summary>The link scheme the game app registers with Windows, e.g. rbxrer://join/?placeId=...</summary>
     public static string RerAppProtocol { get; set; } = "rbxrer";
     public static string RobloxAppPrefix { get; set; } = "rbxrer:";

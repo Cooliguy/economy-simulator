@@ -278,7 +278,7 @@ public class RerController : ControllerBase
             {
                 status = "joining",
                 placeId = ticket.placeId,
-                address = Configuration.RerGameSocketScheme + "://" + job.domain,
+                address = GameAddress(job.domain),
             };
         }
         catch (Exception e)
@@ -286,6 +286,20 @@ public class RerController : ControllerBase
             Writer.Info(LogGroup.GameServerJoin, "rer join failed for place {0}: {1}", ticket.placeId, e.Message);
             return new { status = "error", message = "No game servers are available right now. Try again in a minute." };
         }
+    }
+
+    /// <summary>
+    /// Where the game app connects: through this website's relay (the default), or straight to the game server.
+    /// job.domain is "host:port" of the game server.
+    /// </summary>
+    private static string GameAddress(string jobDomain)
+    {
+        if (Configuration.RerGameConnectionDirect)
+            return Configuration.RerGameSocketScheme + "://" + jobDomain;
+        var port = jobDomain[(jobDomain.LastIndexOf(':') + 1)..];
+        var site = new Uri(Configuration.BaseUrl);
+        var scheme = site.Scheme == "https" ? "wss" : "ws";
+        return scheme + "://" + site.Authority + Roblox.Website.Middleware.RerGameRelay.PathPrefix + "/" + port;
     }
 
     [MVC.HttpGet("/rer/v1/me")]

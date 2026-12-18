@@ -113,7 +113,7 @@ If the site shows Cloudflare's "Web server is down" (error 521), nothing answers
 
 > ⚠️ **Check two things before you pick a panel host:**
 > - It must have .NET 8, PostgreSQL and Redis. Many game-server panels don't.
-> - Games need **10 extra TCP ports** (53640–53649). Many panels only give one port.
+> - Games need no extra ports: players' apps connect through the website's own address (port 443 behind Cloudflare).
 
 ## First account and staff
 
@@ -134,7 +134,7 @@ Sign-ups need an invite. If a stranger signed up first, they could take over the
 | Part | Where | Notes |
 | --- | --- | --- |
 | Game server manager | `127.0.0.1:3189` | Keep it local. The website starts games through it. |
-| Running games | TCP **53640–53649** | One process per game. Players' apps connect here, so **open these ports**. |
+| Running games | TCP **53640–53649** (local) | One process per game. Players' apps reach them through the website at `wss://(site)/rer/v1/play/(port)`, so these ports stay closed. Set `"Rer": { "GameConnection": "direct" }` in appsettings.json to have apps connect to them straight instead (then open them). |
 | Game app | players' PCs | Installer from the [latest release](https://github.com/Cooliguy/economy-simulator/releases/latest) |
 
 **How a game runs:**
@@ -235,9 +235,9 @@ If you don't want to use `app.js`:
 | **"PostgreSQL / Redis is not reachable"** | Start them: `sudo service postgresql start`, `sudo service redis-server start` |
 | **Play does nothing** | The app isn't installed. Use the "Download the app" link, or the installer from Releases |
 | **"No game servers are available"** | The game server isn't running (`node app.js status`), or `game-servers.json` points at the wrong address |
-| **The app can't connect to a game** | Ports 53640–53649 are closed, or the game host is behind Cloudflare's orange cloud |
+| **The app can't connect to a game** | The game server isn't running (`node app.js status`). With `GameConnection` set to `direct`: ports 53640–53649 are closed, or the game host is behind Cloudflare's orange cloud |
 | **The website is down but other things run** | Check `logs/website.log`. A secret is often missing or still says `CHANGE_ME` |
-| **Avatar and item pictures don't render** | They still need the old render service, which isn't included. Everything else works without it |
+| **Hat or gear pictures don't render** | Avatars, faces, clothing and game pictures are drawn by the website itself. 3D items (hats, gear) would need the old render service, which isn't included |
 
 ## Changing an account's user id
 

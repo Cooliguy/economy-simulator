@@ -155,8 +155,7 @@ node app.js start      # runs the website, game server and the rest; restarts an
 
 **Updates are automatic.** While the site runs, `app.js` checks GitHub for new code every 10 minutes. When it finds some, it downloads it, installs and builds it while the site keeps running, then restarts on the new code (a few seconds of downtime). Set `RER_AUTO_UPDATE=0` to turn this off, or `RER_UPDATE_MINUTES` to change how often it checks.
 
-> **For games**, players' apps connect to your server on TCP ports **53640–53649**, so open them in your firewall or router.
-> If the site is behind Cloudflare, point a separate DNS-only (grey cloud) name such as `games.example.com` at the server for games.
+> **For games**, players' apps connect through the website's own address (`wss://your-site/rer/v1/play/...`), so no extra ports need to be open, and it works behind Cloudflare. The games themselves run on local ports 53640–53649.
 
 Everything else is in the **[full hosting guide](docs/HOSTING.md)**: manual setup, HTTPS, game servers, security settings and the app's download link.
 
@@ -172,7 +171,7 @@ Everything else is in the **[full hosting guide](docs/HOSTING.md)**: manual setu
 │  (Electron)  │                                         │ chat filter, saved data
 │              │   WebSocket, 20 ticks/s  ┌──────────────┴───────────────┐
 │              │ ───────────────────────▶ │  Game server (Node.js)       │
-└──────────────┘   ports 53640-53649      │  one process per game + Lua  │
+└──────────────┘   via the website relay  │  one process per game + Lua  │
                                           └──────────────────────────────┘
 ```
 

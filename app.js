@@ -936,7 +936,7 @@ async function setup(flags) {
 	say(`  Start the site:        ${c.bold('node app.js start')}`);
 	say(`  Create the owner:      ${c.bold('node app.js owner-invite')}   (while the site is running)`);
 	say(`  Check what's running:  ${c.bold('node app.js status')}`);
-	if (launcher.services.gameServer) say(c.yellow(`\n  Games: players connect to ${launcher.gameHost} on TCP ports ${GAME_PORTS}. Open those ports in the firewall / router.`));
+	if (launcher.services.gameServer) say(c.gray(`\n  Games run on local ports ${GAME_PORTS}; players' apps reach them through the website, so no extra ports need to be open.`));
 	if (launcher.listen === '0.0.0.0') say(c.yellow(`\n  The site will listen on all network interfaces (port ${launcher.websitePort}). Use HTTPS in front of it (Cloudflare, Caddy or nginx) before sharing it publicly.`));
 	say(c.gray('\n  Never share or commit appsettings.json, app.config.json or the config.json files: they contain secrets.'));
 }

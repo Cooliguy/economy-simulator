@@ -85,6 +85,9 @@ Roblox.Configuration.BotAuthorization = configuration.GetSection("BotAuthorizati
 Roblox.Configuration.RerClientDownloadUrl = configuration.GetSection("Rer:ClientDownloadUrl").Value ?? string.Empty;
 var rerScheme = configuration.GetSection("Rer:GameSocketScheme").Value;
 if (rerScheme is "ws" or "wss") Roblox.Configuration.RerGameSocketScheme = rerScheme;
+// "relay" (default): game apps connect through the website (wss://site/rer/v1/play/port), which works behind
+// Cloudflare and hosting panels. "direct": they connect to the game server's own address and ports 53640-53649.
+Roblox.Configuration.RerGameConnectionDirect = configuration.GetSection("Rer:GameConnection").Value == "direct";
 IConfiguration gameServerConfig = new ConfigurationBuilder().AddJsonFile("game-servers.json").Build();
 Roblox.Configuration.GameServerIpAddresses = gameServerConfig.GetSection("GameServers").Get<IEnumerable<GameServerConfigEntry>>();
 Roblox.Configuration.RccAuthorization = RequireSecret("RccAuthorization");
@@ -131,6 +134,8 @@ builder.Services.AddSwaggerGen(c =>
 });
 
 var app = builder.Build();
+// RE:R game connections through the site's own address (before anything that could redirect or block them)
+Roblox.Website.Middleware.RerGameRelay.UseRerGameRelay(app);
 app.UseRouting();
 
 var prepareResponseForCache = (StaticFileResponseContext ctx) =>
