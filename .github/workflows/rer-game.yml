@@ -1,6 +1,7 @@
 # Tests the RE:R engine, game server and game app, and builds the Windows installer for the app.
 # The installer is attached to the run as an artifact (Actions > this run > Artifacts).
-# Publishing a release (or pushing a tag like v1.0.1) also publishes a GitHub Release with the installer (RE-R-Setup.exe, a fixed name so
+# Running it by hand (Actions > RE:R game > Run workflow) with a release tag, publishing a release, or pushing a
+# tag like v1.0.1 also publishes a GitHub Release with the installer (RE-R-Setup.exe, a fixed name so
 # https://github.com/<owner>/<repo>/releases/latest/download/RE-R-Setup.exe always points at the newest one),
 # app.js and the full source.
 name: RE:R game
@@ -22,6 +23,11 @@ on:
   release:
     types: [published]
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Publish a release with this tag (like v1.0.1). Leave empty to only build.'
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -67,7 +73,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
     needs: windows-installer
     runs-on: ubuntu-latest
     permissions:
@@ -81,7 +87,7 @@ jobs:
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ inputs.release_tag || github.ref_name }}
         run: |
           cp installer/*.exe RE-R-Setup.exe
           cat > notes.md <<'NOTES'
