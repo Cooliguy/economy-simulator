@@ -32,6 +32,8 @@ const main = () => {
           gameGenreFilterSupported: true,
           avatarPageOutfitCreatedAtAvailable: false,
           catalogDetailsPageOwnersTabEnabled: false,
+          // "auto" = seasonal logo by date, "none" = always the standard logo, or force halloween/winter/spring/summer
+          logoSeason: 'auto',
         },
         "baseUrl": "https://www.roblox.com",
         "apiFormat": "https://{0}.roblox.com{1}"

@@ -60,6 +60,10 @@ function RobloxApp({ Component, pageProps }) {
       <link rel="preconnect" href="https://fonts.googleapis.com" />
       <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin={''} />
       <title>{pageProps.title || pageTitle()}</title>
+      <link rel="icon" href="/favicon.ico" sizes="any" />
+      <link rel="icon" type="image/png" sizes="32x32" href="/img/brand/favicon-32.png" />
+      <link rel="apple-touch-icon" href="/img/brand/apple-touch-icon.png" />
+      <meta name="theme-color" content="#161f29" />
       <link rel='icon' type="image/vnd.microsoft.icon" href='/favicon.ico' />
       <meta name='viewport' content='width=device-width, initial-scale=1' />
     </Head>
