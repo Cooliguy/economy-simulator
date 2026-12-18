@@ -176,6 +176,44 @@ public class RerGameService : ServiceBase, IService
     }
 
     /// <summary>Places the user created (newest first), for the builder's "Open" list.</summary>
+    /// <summary>The main map's place id, once known (0 until then). Shown first on the games list.</summary>
+    public static long MainPlaceId { get; private set; }
+
+    /// <summary>
+    /// Make sure the main map exists: a public "Baseplate" game owned by the site owner. It is made once; its id is
+    /// kept in rer_setting so renaming or editing it later is fine. Does nothing while no owner is set.
+    /// </summary>
+    public async Task EnsureMainPlace()
+    {
+        var stored = await db.QuerySingleOrDefaultAsync<string?>("SELECT value FROM rer_setting WHERE key = 'main_place_id'");
+        if (long.TryParse(stored, out var id))
+        {
+            var exists = await db.QuerySingleOrDefaultAsync<long?>("SELECT id FROM asset WHERE id = :id AND asset_type = :type",
+                new { id, type = (int)Roblox.Models.Assets.Type.Place });
+            if (exists != null)
+            {
+                MainPlaceId = id;
+                return;
+            }
+        }
+        var ownerId = Configuration.OwnerUserId;
+        if (ownerId == 0) return;
+        var ownerExists = await db.QuerySingleOrDefaultAsync<long?>("SELECT id FROM \"user\" WHERE id = :id", new { id = ownerId });
+        if (ownerExists == null) return;
+
+        using var assets = ServiceProvider.GetOrCreate<AssetsService>();
+        using var games = ServiceProvider.GetOrCreate<GamesService>();
+        var place = await assets.CreatePlace(ownerId, Roblox.Models.Assets.CreatorType.User, ownerId, "Baseplate", RerPlace.MainPlaceJson());
+        await games.CreateUniverse(place.placeId);
+        await db.ExecuteAsync("UPDATE asset SET description = :d WHERE id = :id",
+            new { id = place.placeId, d = "The main Retro Economy: Redux map. Hang out, meet people and build." });
+        await db.ExecuteAsync(
+            "INSERT INTO rer_setting (key, value, updated_at) VALUES ('main_place_id', :v, now()) ON CONFLICT (key) DO UPDATE SET value = :v, updated_at = now()",
+            new { v = place.placeId.ToString() });
+        MainPlaceId = place.placeId;
+        Roblox.Logging.Writer.Info(Roblox.Logging.LogGroup.AssetValidation, "made the main map, place {0}", place.placeId);
+    }
+
     public async Task<IEnumerable<PlaceListEntry>> GetUserPlaces(long userId)
     {
         return await db.QueryAsync<PlaceListEntry>(

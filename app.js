@@ -509,6 +509,9 @@ async function writeFrontendConfig(settings) {
 	cfg.publicRuntimeConfig.backend = cfg.publicRuntimeConfig.backend || {};
 	cfg.publicRuntimeConfig.backend.baseUrl = settings.BaseUrl;
 	cfg.publicRuntimeConfig.backend.apiFormat = settings.BaseUrl + '/apisite/{0}{1}';
+	// Always off: the browser talks to the website directly (same address). With it on, the frontend server sends
+	// every API call out through the public address (and Cloudflare) itself, and the site stops responding.
+	cfg.publicRuntimeConfig.backend.proxyEnabled = false;
 	writeJson(FILE.frontendConfig, cfg);
 	ok('frontend config points at ' + settings.BaseUrl);
 }
@@ -644,6 +647,15 @@ async function start(flags, page = null) {
 	// so refresh those copies on every start. Otherwise edits made since the last build (e.g. set-owner) are ignored.
 	for (const f of [FILE.appsettings, FILE.gameServers]) {
 		if (exists(f)) fs.copyFileSync(f, path.join(path.dirname(dll), path.basename(f)));
+	}
+	if (want.frontend && exists(FILE.frontendConfig)) {
+		await writeFrontendConfig(settings); // keeps proxyEnabled off
+		// The frontend keeps the config it was built with: build it again if that one still had the proxy on.
+		const built = path.join(DIR.frontend, '.next', 'required-server-files.json');
+		if (exists(built) && /"proxyEnabled":\s*true/.test(fs.readFileSync(built, 'utf8'))) {
+			step('Building the frontend again (to turn its proxy off)');
+			await run(process.execPath, [path.join('node_modules', 'next', 'dist', 'bin', 'next'), 'build'], { cwd: DIR.frontend, env: { NEXT_TELEMETRY_DISABLED: '1' } });
+		}
 	}
 	if (want.frontend && !exists(path.join(DIR.frontend, '.next', 'BUILD_ID'))) throw new UserError('The frontend is not built yet. Run "node app.js build".');
 	if (Number(settings.OwnerUserId || 0) === 0) warn('No site owner is set yet - run "node app.js owner-invite" (see the end of this output).');

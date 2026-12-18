@@ -213,6 +213,24 @@ Task.Run(async () =>
     using var assets = Roblox.Services.ServiceProvider.GetOrCreate<AssetsService>();
     await assets.FixAssetImagesWithoutMetadata();
 });
+// The main map (a Baseplate game owned by the site owner): made once the owner exists, checked every 5 minutes.
+Task.Run(async () =>
+{
+    await Task.Delay(TimeSpan.FromSeconds(10));
+    while (true)
+    {
+        try
+        {
+            using var rer = Roblox.Services.ServiceProvider.GetOrCreate<RerGameService>();
+            await rer.EnsureMainPlace();
+        }
+        catch (Exception e)
+        {
+            Console.WriteLine("[warning] could not make the main map: " + e.Message);
+        }
+        await Task.Delay(TimeSpan.FromMinutes(5));
+    }
+});
 
 app.UseEndpoints(e =>
 {

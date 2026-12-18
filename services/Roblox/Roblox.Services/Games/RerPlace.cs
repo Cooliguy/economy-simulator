@@ -47,6 +47,39 @@ public static class RerPlace
         return JsonSerializer.Serialize(doc);
     }
 
+    /// <summary>
+    /// The main map: a classic grey baseplate that everyone can hang out on. The website makes it once, owned by
+    /// the site owner (see RerGameService.EnsureMainPlace); after that the owner edits it in the builder.
+    /// </summary>
+    public static string MainPlaceJson()
+    {
+        var doc = new
+        {
+            format = Format,
+            version = Version,
+            name = "Baseplate",
+            settings = new { skyColor = "#8ec9f5", fogEnd = 2000 },
+            parts = new object[]
+            {
+                new { id = "baseplate", name = "Baseplate", position = new[] { 0, -10, 0 }, size = new[] { 512, 20, 512 }, color = "#63676b", material = "plastic" },
+                new { id = "spawn", name = "SpawnLocation", kind = "spawn", position = new[] { 0, 0.5, 0 }, size = new[] { 12, 1, 12 }, color = "#a3a2a5", material = "smooth" },
+            },
+            scripts = new object[]
+            {
+                new
+                {
+                    id = "welcome",
+                    name = "Welcome",
+                    source = "-- The main map. Edit it in the builder like any other place.\n" +
+                             "game.onPlayerJoin(function(player)\n" +
+                             "  chat.system(\"Welcome to Retro Economy: Redux, \" .. player.name .. \"!\")\n" +
+                             "end)\n",
+                },
+            },
+        };
+        return JsonSerializer.Serialize(doc);
+    }
+
     public static Stream DefaultPlaceStream(string name = "Baseplate")
     {
         return new MemoryStream(Encoding.UTF8.GetBytes(DefaultPlaceJson(name)));
