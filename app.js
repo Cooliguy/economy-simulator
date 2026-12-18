@@ -25,6 +25,10 @@
  *                                   On a panel: set RER_MOVE_USERS=Name:3,Other:2 and restart instead; each
  *                                   move runs once, before the site starts (one whose account does not exist
  *                                   yet waits for a later restart).
+ *   node app.js staff <name> [admin|mod|none]
+ *                                   Give an account admin or moderator access to /admin/ (none takes it away;
+ *                                   no level shows what it has). Works while the site runs. The owner can also
+ *                                   do this in /admin/: open the user, then Quick Config.
  *   node app.js update              Get the newest code now, then install and build again (restart afterwards).
  *   node app.js build | migrate     Run just that step.
  *
@@ -969,6 +973,63 @@ async function setup(flags) {
 	say(c.gray('\n  Never share or commit appsettings.json, app.config.json or the config.json files: they contain secrets.'));
 }
 
+// ---------------------------------------------------------------------------------------------------------
+// staff: admin / moderator access to /admin/
+// ---------------------------------------------------------------------------------------------------------
+// Moderator preset; keep in step with the "Moderator" Quick Config button in services/admin.
+const MOD_PERMISSIONS = ['GetStats', 'GetUsersList', 'GetUserDetailed', 'GetUsersOnline', 'GetUsersInGame', 'BanUser',
+	'UnbanUser', 'GetAdminLogs', 'CreateMessage', 'GetAdminMessages', 'GetPreviousUsernames', 'ResetUsername',
+	'ResetDescription', 'GetUserCommentHistory', 'GetUserStatusHistory', 'GetAllUserStatuses', 'DeleteUserStatus',
+	'GetAllAssetComments', 'DeleteComment', 'DeleteForumPost', 'LockForumThread', 'GetGroupWall', 'DeleteGroupWallPost',
+	'GetGroupStatus', 'DeleteGroupStatus', 'GetPendingGroupIcons', 'GetAssetModerationDetails', 'GetPendingModerationItems',
+	'GetPendingModerationGameIcons', 'SetGameIconModerationStatus', 'SetAssetModerationStatus',
+	'SetGroupIconModerationStatus', 'GetDetailsFromThumbnail', 'ManageReports', 'ManageAppeals', 'ReviewModerationFlags'];
+
+/** The staff permission names in order: the database stores each as its position in the C# Access enum. */
+function staffPermissionNames() {
+	const src = fs.readFileSync(path.join(DIR.solution, 'Roblox.Models', 'Enums', 'Staff.cs'), 'utf8')
+		.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+	const body = src.match(/enum\s+Access\s*\{([\s\S]*?)\}/);
+	if (!body) throw new Error('Could not read the staff permission list (Roblox.Models/Enums/Staff.cs)');
+	const names = body[1].split(',').map((x) => x.trim()).filter(Boolean);
+	if (names.some((n) => !/^[A-Za-z_]\w*$/.test(n))) throw new Error('Unexpected entry in the staff permission list');
+	return names;
+}
+
+async function setStaff(who, level) {
+	if (!who || (level && !['admin', 'mod', 'none'].includes(level)))
+		throw new UserError('Usage: node app.js staff <username or id> [admin|mod|none]');
+	const names = staffPermissionNames();
+	const wanted = level === 'admin' ? names.filter((n) => n !== 'SetPermissions') // handing out permissions stays with the owner
+		: level === 'mod' ? MOD_PERMISSIONS : [];
+	for (const n of wanted) if (!names.includes(n)) throw new Error(`Unknown staff permission ${n}`);
+	const owner = Number(loadAppSettings().OwnerUserId || 0);
+	await withDb(async (db) => {
+		const user = (await db.query(
+			/^\d+$/.test(who) ? 'SELECT id, username FROM "user" WHERE id = $1' : 'SELECT id, username FROM "user" WHERE lower(username) = lower($1)',
+			[who])).rows[0];
+		if (!user) throw new UserError(`No account "${who}" exists.`);
+		const id = Number(user.id);
+		if (level) {
+			await db.query('BEGIN');
+			try {
+				await db.query('DELETE FROM user_permission WHERE user_id = $1', [id]);
+				for (const n of wanted)
+					await db.query('INSERT INTO user_permission (user_id, permission) VALUES ($1, $2) ON CONFLICT DO NOTHING', [id, names.indexOf(n)]);
+				await db.query('COMMIT');
+			} catch (e) { await db.query('ROLLBACK'); throw e; }
+		}
+		const have = (await db.query('SELECT permission FROM user_permission WHERE user_id = $1 ORDER BY permission', [id])).rows
+			.map((r) => names[Number(r.permission)] || `#${r.permission}`);
+		const settings = loadAppSettings();
+		if (level === 'none') ok(`${user.username} (user id ${id}) is no longer staff.`);
+		else if (level) ok(`${user.username} (user id ${id}) is now ${level === 'admin' ? 'an admin' : 'a moderator'} (${have.length} permissions).`);
+		else say(`  ${user.username} (user id ${id}): ${have.length ? have.length + ' permissions: ' + have.join(', ') : 'not staff'}`);
+		if (id === owner) say('  This account is the owner: it always has every permission.');
+		else if (have.length) say('  Sign in as that account and open ' + c.bold(`${settings.BaseUrl}/admin/`) + ' (no restart needed).');
+	});
+}
+
 function help() {
 	const lines = fs.readFileSync(__filename, 'utf8').split('\n');
 	const startI = lines.findIndex((l) => l.includes('Set up on the first run'));
@@ -1312,6 +1373,7 @@ async function main() {
 				throw new UserError(`The site is running (port ${launcher.websitePort}). Stop it first: the website keeps sign-ins in memory.`);
 			return moveUser(args[0], args[1]);
 		}
+		case 'staff': return setStaff(args[0], args[1] && args[1].toLowerCase());
 		case 'update': return update();
 		case 'help': case '--help': case '-h': return help();
 		default:

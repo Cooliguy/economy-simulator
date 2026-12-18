@@ -27,6 +27,7 @@
                 Promise.all(promises).then(() => {
                     let newPermissions = [...permissions];
                     for (const item of arr) {
+                        if (newPermissions.find(a => a.permission === item)) continue;
                         newPermissions.push({
                             permission: item,
                             userId: parseInt(userId, 10),
@@ -119,5 +120,14 @@
                 ];
                 quickConfig(permissions);
             }}>Asset Copy (Non Limited)</button>
+            <button class="btn btn-primary mt-4 ml-2" on:click={() => {
+                // Same list as "node app.js staff <name> mod".
+                const permissions = ['GetStats', 'GetUsersList', 'GetUserDetailed', 'GetUsersOnline', 'GetUsersInGame', 'BanUser', 'UnbanUser', 'GetAdminLogs', 'CreateMessage', 'GetAdminMessages', 'GetPreviousUsernames', 'ResetUsername', 'ResetDescription', 'GetUserCommentHistory', 'GetUserStatusHistory', 'GetAllUserStatuses', 'DeleteUserStatus', 'GetAllAssetComments', 'DeleteComment', 'DeleteForumPost', 'LockForumThread', 'GetGroupWall', 'DeleteGroupWallPost', 'GetGroupStatus', 'DeleteGroupStatus', 'GetPendingGroupIcons', 'GetAssetModerationDetails', 'GetPendingModerationItems', 'GetPendingModerationGameIcons', 'SetGameIconModerationStatus', 'SetAssetModerationStatus', 'SetGroupIconModerationStatus', 'GetDetailsFromThumbnail', 'ManageReports', 'ManageAppeals', 'ReviewModerationFlags'];
+                quickConfig(permissions);
+            }}>Moderator</button>
+            <button class="btn btn-danger mt-4 ml-2" on:click={() => {
+                if (!confirm('Give this account every staff permission (all but handing out permissions, which stays with the owner)?')) return;
+                quickConfig(permissionsAvailable.filter(p => p !== 'SetPermissions'));
+            }}>Full Admin</button>
         </div>
 </div>

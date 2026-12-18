@@ -249,6 +249,13 @@ On a hosting panel without a shell, set the variable `RER_MOVE_USERS` instead an
 
 On every start, if no owner is set yet and an account named **Cooliguy** exists, app.js makes it the owner. To pick another account, set `RER_OWNER=<username>` and restart (this also replaces an earlier owner). `RER_OWNER=none` turns this off.
 
+## Staff (admin and moderators)
+
+The owner always has full access to `/admin/`. To give another account access:
+
+- **In the browser (owner only):** open `/admin/`, find the user, open them, and under *Quick Config* press **Full Admin** or **Moderator**. Single permissions can be added or removed there too.
+- **With a console:** `node app.js staff <name> admin` (everything except handing out permissions, which stays with the owner), `node app.js staff <name> mod` (moderation: bans, reports, appeals, item and text review), or `node app.js staff <name> none` to take access away. `node app.js staff <name>` shows what an account has. This works while the site runs; no restart.
+
 ## Behind Cloudflare
 
 The website believes Cloudflare's `cf-connecting-ip` header (the visitor's real address) for requests that come from Cloudflare's own addresses or from this machine (a Cloudflare Tunnel). Requests from anywhere else can't fake it. Pressing Play needs this: the game app must have the same address as the browser.
