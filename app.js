@@ -17,6 +17,12 @@
  *   node app.js status              Show which services are reachable.
  *   node app.js owner-invite        Print a one-time sign-up link for the site owner's account.
  *   node app.js set-owner <name>    Make an existing account the site owner (restart afterwards).
+ *   node app.js move-user <name or id> <new id>
+ *                                   Give an account another user id (the id must be free). Stop the site first.
+ *                                   Everything the account owns moves with it, and its logins are signed out.
+ *                                   On a panel: set RER_MOVE_USERS=Name:3,Other:2 and restart instead; each
+ *                                   move runs once, before the site starts (one whose account does not exist
+ *                                   yet waits for a later restart).
  *   node app.js update              Get the newest code now, then install and build again (restart afterwards).
  *   node app.js build | migrate     Run just that step.
  *
@@ -640,6 +646,7 @@ async function start(flags, page = null) {
 	step('Checking PostgreSQL and Redis');
 	if (!(await checkDataServices(settings))) throw new UserError('Start PostgreSQL and Redis, then run "node app.js start" again.');
 	if (!flags.has('--no-migrate')) await migrate();
+	if (process.env.RER_MOVE_USERS) await movesFromEnvironment();
 
 	const dll = websiteDll();
 	if (!dll) throw new UserError('The website is not built yet. Run "node app.js build" (or "node app.js setup").');
@@ -777,6 +784,130 @@ async function setOwner(username) {
 	writeJson(FILE.appsettings, settings);
 	ok(`${row.username} (user id ${row.id}) is now the site owner.`);
 	say('  Restart the site for this to take effect (Ctrl+C, then node app.js start).');
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// move-user: give an account another user id
+// ---------------------------------------------------------------------------------------------------------
+// Columns that hold a user id but are not named like one; creator ids only for user creators (type 1).
+const USER_ID_EXTRA = [
+	['asset', 'creator_id', 'creator_type = 1'],
+	['universe', 'creator_id', 'creator_type = 1'],
+	['asset_version', 'creator_id', null],
+	['user_conversation', 'creator_id', null],
+];
+// Named like user ids but they are not: robux amounts, user_asset ids and a group audit range.
+const NOT_USER_IDS = /(_robux$|^user_asset_id$|^user_id_range_change$)/;
+
+/**
+ * Move one account to a free user id: every row that points at it (found by column name, so tables added later
+ * are covered too), the account itself, the owner setting, and its sign-ins in Redis (deleted, so an old login
+ * can never open whichever account gets its old id). Runs in one transaction: all or nothing.
+ */
+async function moveUser(who, newIdText) {
+	const newId = Number(newIdText);
+	if (!who || !Number.isSafeInteger(newId) || newId < 1) throw new UserError('Usage: node app.js move-user <username or id> <new id>');
+	const settings = loadAppSettings();
+	const result = await withDb(async (db) => {
+		await db.query('BEGIN');
+		try {
+			const user = (await db.query(
+				/^\d+$/.test(who) ? 'SELECT id, username FROM "user" WHERE id = $1' : 'SELECT id, username FROM "user" WHERE lower(username) = lower($1)',
+				[who])).rows[0];
+			if (!user) throw new UserError(`No account "${who}" exists.`);
+			const oldId = Number(user.id);
+			if (oldId === newId) {
+				await db.query('ROLLBACK');
+				return { user, oldId, moved: 0 };
+			}
+			const taken = (await db.query('SELECT username FROM "user" WHERE id = $1', [newId])).rows[0];
+			if (taken) throw new UserError(`User id ${newId} already belongs to ${taken.username}. Move that account first.`);
+			const cols = (await db.query(
+				`SELECT table_name, column_name FROM information_schema.columns
+				 WHERE table_schema = 'public' AND data_type IN ('bigint', 'integer') AND table_name <> 'user'
+				   AND (column_name LIKE '%user_id%' OR column_name IN ('author_id', 'actor_id'))`)).rows
+				.filter((r) => !NOT_USER_IDS.test(r.column_name))
+				.map((r) => [r.table_name, r.column_name, null]);
+			let moved = 0;
+			for (const [table, column, where] of [...cols, ...USER_ID_EXTRA]) {
+				const exists = (await db.query('SELECT 1 FROM information_schema.columns WHERE table_schema = \'public\' AND table_name = $1 AND column_name = $2', [table, column])).rowCount;
+				if (!exists) continue;
+				const r = await db.query(`UPDATE "${table}" SET "${column}" = $1 WHERE "${column}" = $2${where ? ' AND ' + where : ''}`, [newId, oldId]);
+				moved += r.rowCount;
+			}
+			await db.query('UPDATE "user" SET id = $1 WHERE id = $2', [newId, oldId]);
+			// keep new sign-ups from ever getting an id that is now taken
+			await db.query(`SELECT setval(pg_get_serial_sequence('"user"', 'id'), GREATEST((SELECT max(id) FROM "user"), 1))`);
+			await db.query('COMMIT');
+			return { user, oldId, moved };
+		} catch (e) {
+			await db.query('ROLLBACK').catch(() => {});
+			throw e;
+		}
+	});
+	if (result.oldId === newId) return ok(`${result.user.username} already has user id ${newId}`);
+	ok(`${result.user.username}: user id ${result.oldId} -> ${newId} (${result.moved} rows updated)`);
+	if (Number(settings.OwnerUserId || 0) === result.oldId) {
+		settings.OwnerUserId = String(newId);
+		writeJson(FILE.appsettings, settings);
+		ok('the owner setting follows it');
+	}
+	const signedOut = await deleteSessions([result.oldId, newId], settings).catch((e) => {
+		warn('Could not sign the account out in Redis (' + e.message + '). Restart Redis or change Jwt:Sessions to sign everyone out.');
+		return 0;
+	});
+	ok(`signed out ${signedOut} login${signedOut === 1 ? '' : 's'} of user ids ${result.oldId} and ${newId}`);
+	return result;
+}
+
+/** Delete the website's sign-ins (Redis keys sess:v1:<id>, value JSON with userId) of these user ids. */
+async function deleteSessions(userIds, settings) {
+	const lib = path.join(DIR.api, 'node_modules', 'ioredis');
+	if (!exists(lib)) throw new Error('the ioredis package is not installed');
+	const Redis = require(lib);
+	const conn = String(settings.Redis || '127.0.0.1:6379');
+	const { host, port } = parseRedis(conn);
+	const password = (conn.match(/password=([^,]*)/i) || [])[1];
+	const redis = new Redis({ host, port, password: password || undefined, lazyConnect: true, maxRetriesPerRequest: 1 });
+	await redis.connect();
+	let removed = 0;
+	try {
+		let cursor = '0';
+		do {
+			const [next, keys] = await redis.scan(cursor, 'MATCH', 'sess:v1:*', 'COUNT', 500);
+			cursor = next;
+			for (const key of keys) {
+				const value = await redis.get(key);
+				let id = null;
+				try { id = Number(JSON.parse(value).userId); } catch { /* not a session */ }
+				if (userIds.includes(id)) removed += await redis.del(key);
+			}
+		} while (cursor !== '0');
+		for (const id of userIds) await redis.del('user_collections_json_' + id);
+	} finally {
+		redis.disconnect();
+	}
+	return removed;
+}
+
+/** RER_MOVE_USERS="Name:3,Other:2": run each move once, before the site starts. */
+async function movesFromEnvironment() {
+	const list = String(process.env.RER_MOVE_USERS || '').split(',').map((x) => x.trim()).filter(Boolean);
+	for (const item of list) {
+		const m = item.match(/^(.+):(\d+)$/);
+		if (!m) { warn(`RER_MOVE_USERS: "${item}" should look like Name:3`); continue; }
+		const [, who, id] = m;
+		try {
+			const current = await withDb(async (db) => (await db.query(
+				/^\d+$/.test(who) ? 'SELECT id, username FROM "user" WHERE id = $1' : 'SELECT id, username FROM "user" WHERE lower(username) = lower($1)', [who])).rows[0]);
+			if (!current) { warn(`RER_MOVE_USERS: no account "${who}" yet - this move waits for a later restart`); continue; }
+			if (Number(current.id) === Number(id)) continue; // done already
+			step(`Moving ${current.username} to user id ${id}`);
+			await moveUser(who, id);
+		} catch (e) {
+			fail(`RER_MOVE_USERS ${item}: ${e.message}`);
+		}
+	}
 }
 
 async function update() {
@@ -1147,6 +1278,12 @@ async function main() {
 		case 'build': return buildAll(loadLauncher());
 		case 'owner-invite': return ownerInvite();
 		case 'set-owner': return setOwner(args[0]);
+		case 'move-user': {
+			const launcher = loadLauncher();
+			if (await canConnect('127.0.0.1', launcher.websitePort, 1000) || await canConnect('127.0.0.1', FRONTEND_PORT, 1000))
+				throw new UserError(`The site is running (port ${launcher.websitePort}). Stop it first: the website keeps sign-ins in memory.`);
+			return moveUser(args[0], args[1]);
+		}
 		case 'update': return update();
 		case 'help': case '--help': case '-h': return help();
 		default:

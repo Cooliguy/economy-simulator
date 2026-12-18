@@ -238,3 +238,9 @@ If you don't want to use `app.js`:
 | **The app can't connect to a game** | Ports 53640–53649 are closed, or the game host is behind Cloudflare's orange cloud |
 | **The website is down but other things run** | Check `logs/website.log`. A secret is often missing or still says `CHANGE_ME` |
 | **Avatar and item pictures don't render** | They still need the old render service, which isn't included. Everything else works without it |
+
+## Changing an account's user id
+
+`node app.js move-user <name or id> <new id>` gives an account another user id. The new id must be free. Stop the site first. Everything the account owns moves with it (items, places, money, friends, messages, groups, logs). Its sign-ins are deleted, so it signs in again. If it is the owner, the owner setting follows it.
+
+On a hosting panel without a shell, set the variable `RER_MOVE_USERS` instead and restart, for example `RER_MOVE_USERS=Thepa1:3,JohnDih:2`. The moves run in order, before the site starts. Each one is done once. A move whose account does not exist yet waits for a later restart. So you can sign that account up and restart again.
