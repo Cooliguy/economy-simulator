@@ -1,10 +1,14 @@
 # Tests the RE:R engine, game server and game app, and builds the Windows installer for the app.
-# The installer is attached to the run as an artifact (Actions > this run > Artifacts). Put a copy somewhere public
-# and set Rer:ClientDownloadUrl in appsettings.json so the website's "Download the app" link points at it.
+# The installer is attached to the run as an artifact (Actions > this run > Artifacts).
+# Pushing a tag like v1.0.1 also publishes a GitHub Release with the installer (RE-R-Setup.exe, a fixed name so
+# https://github.com/<owner>/<repo>/releases/latest/download/RE-R-Setup.exe always points at the newest one),
+# app.js and the full source.
 name: RE:R game
 
 on:
   push:
+    tags:
+      - 'v*'
     paths:
       - 'services/rer-engine/**'
       - 'services/rer-game-server/**'
@@ -59,3 +63,30 @@ jobs:
           name: RE-R-Setup
           path: services/rer-client/release/*.exe
           if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: windows-installer
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: RE-R-Setup
+          path: installer
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cp installer/*.exe RE-R-Setup.exe
+          cat > notes.md <<'NOTES'
+          **Players:** download and run **RE-R-Setup.exe** (Windows). After that, the Play button on the website opens the app.
+
+          **Hosting:** upload **app.js** to the server and start it with `node app.js` - it downloads the rest of the code, sets itself up on the first start and runs the site. The server needs .NET 8, PostgreSQL and Redis; games need TCP ports 53640-53649 open. See README.TXT for details.
+
+          The full source code is attached below as zip / tar.gz.
+          NOTES
+          gh release create "$TAG" RE-R-Setup.exe app.js --title "RE:R $TAG" --notes-file notes.md --target "$GITHUB_SHA"

@@ -347,6 +347,9 @@ async function writeConfigs({ interactive, hasGo }) {
 			warn('Please enter a full URL starting with http:// or https://');
 		}
 		settings.BaseUrl = publicUrl;
+		// the website's "Download the app" link: the newest installer on this repository's GitHub Releases
+		settings.Rer = settings.Rer || {};
+		if (!settings.Rer.ClientDownloadUrl) settings.Rer.ClientDownloadUrl = `https://github.com/${REPO}/releases/latest/download/RE-R-Setup.exe`;
 		launcher.websitePort = Number(await ask(rl, 'Port the website listens on', launcher.websitePort));
 		const local = ['localhost', '127.0.0.1', '[::1]'].includes(new URL(publicUrl).hostname);
 		if (!exists(FILE.launcher)) launcher.listen = local ? '127.0.0.1' : '0.0.0.0';
