@@ -109,7 +109,7 @@ const LoggedInArea = props => {
         <p className={s.text + ' ' + s.robuxText} title={authStore.robux.toLocaleString()}>
           <span>{abbreviateNumber(authStore.robux)}</span>
         </p>
-        {getFlag('showTicketBalace', false) ? <>
+        {getFlag('showTicketBalace', true) ? <>
         <p className={s.text} title={authStore.tix.toLocaleString()}>
           <Link href='/My/Money.aspx'>
             <a>
