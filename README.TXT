@@ -18,6 +18,29 @@ This requires Linux or Windows + WSL. It might also work on Mac, but I haven't t
 
 Postgresql (13+) and redis are required. If you're on windows, you will need to install WSL, and then install redis with WSL.
 
+HOSTING (the easy way): app.js
+------------------------------
+Install Node.js 18+, the .NET 8 SDK, PostgreSQL 13+, Redis and git (Go is needed for uploads, Docker for game
+servers), clone this repository, then from its folder run:
+
+  node app.js setup          asks a few questions, writes every config file with matching random secrets,
+                             creates the database, runs migrations and builds everything (safe to re-run)
+  node app.js start          runs the website, frontend, upload service and (if chosen) the game server,
+                             restarts anything that crashes, logs to logs/<service>.log. Ctrl+C stops it all.
+  node app.js owner-invite   prints a one-time sign-up link for the site owner. After they sign up:
+  node app.js set-owner <username>   then restart. Until this is done nobody is owner, so a stranger who signs
+                             up first can't take over the site.
+  node app.js status         shows which parts are running
+  node app.js update         pulls the latest code, then installs, migrates and builds again
+
+Put HTTPS in front of the site (Cloudflare, Caddy or nginx) before sharing it publicly, and choose listen address
+127.0.0.1 during setup when that proxy runs on the same machine. The manual steps below do the same thing by hand.
+
+Game servers: answering "y" to the game server question runs services/game-server too. It starts each game in a Docker
+container from an image named "rccservice" (see services/game-server/start-rcc.sh), which is NOT included in this
+repository - the host has to build or supply that image. Without it the website, catalog, trading, moderation and the
+admin panel still work, but games won't launch and avatar/item pictures won't be drawn (renders also use RCC).
+
 1. Create a PG user, DB, and create a file called "config.json" in services/api. Put this in it (replacing the DB, User, and Pass with your credentials):
 
 {
@@ -44,7 +67,7 @@ Postgresql (13+) and redis are required. If you're on windows, you will need to 
 
 6. Open "services/2016-roblox-main/docs/get-started.md" and follow the guide for setting up 2016-roblox (this is the frontend). You should change the "https://{0}.roblox.com{1}" api format to "http://localhost:5000/apisite/{0}{1}"
 
-7. Register an account, then copy your user id and put it in "OwnerUserId" (inside appsettings). The owner implicitly has every staff permission and is the only account (besides staff you grant "MakeItemLimited"/"SetRobuxPrice") that can release Limited items or price items in Rebux. ctrl+c the "dotnet run" command to close it, then run it again to start the site back up. You should now be able to go to "http://localhost:5000/admin/" for admin stuff.
+7. Register an account, then copy your user id and put it in "OwnerUserId" (inside appsettings). Signing up needs an invite or an approved application, so for the very first account run "node app.js owner-invite" (or insert a row into user_invite and open /auth/signup?inviteId=<id>). The owner implicitly has every staff permission and is the only account (besides staff you grant "MakeItemLimited"/"SetRobuxPrice") that can release Limited items or price items in Rebux. ctrl+c the "dotnet run" command to close it, then run it again to start the site back up. You should now be able to go to "http://localhost:5000/admin/" for admin stuff.
 
 8. In order to upload things, you will have to start up the "asset validation service". Go into "services/AssetValidationServiceV2" in a terminal and run:
    AVS_AUTHORIZATION="<same value as AssetValidation:Authorization in appsettings>" go run main.go

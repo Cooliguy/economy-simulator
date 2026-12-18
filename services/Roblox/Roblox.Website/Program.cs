@@ -27,8 +27,10 @@ var builder = WebApplication.CreateBuilder(args);
 Roblox.Services.Database.Configure(configuration.GetSection("Postgres").Value);
 Roblox.Services.Cache.Configure(configuration.GetSection("Redis").Value);
 #if RELEASE
-// Influx DB
-Roblox.Metrics.RobloxInfluxDb.Configure(configuration.GetSection("InfluxDB:Website:BaseUrl").Value, configuration.GetSection("InfluxDB:Website:Authorization").Value);
+// Influx DB metrics are optional: with no BaseUrl (as in appsettings.example.json) metrics are simply not recorded.
+var influxUrl = configuration.GetSection("InfluxDB:Website:BaseUrl").Value;
+if (!string.IsNullOrWhiteSpace(influxUrl))
+    Roblox.Metrics.RobloxInfluxDb.Configure(influxUrl, configuration.GetSection("InfluxDB:Website:Authorization").Value);
 #endif
 // Config
 // ---------------------------------------------------------------------------------------------------------------

@@ -9,3 +9,12 @@
 services/old-*
 
 services/2016-roblox
+
+# host launcher (app.js) - local choices, data and logs
+app.config.json
+/storage/
+/logs/
+services/admin/public/build/
+services/AssetValidationServiceV2/avs
+services/AssetValidationServiceV2/avs.exe
+dump.rdb

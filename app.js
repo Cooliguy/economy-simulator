@@ -1,0 +1,775 @@
+#!/usr/bin/env node
+'use strict';
+/*
+ * Retro Economy: Redux - host launcher
+ * ====================================
+ * One script to set up, run and update the whole site on a hosting machine. It only uses Node's
+ * built-in modules, so it works before anything is installed.
+ *
+ *   node app.js setup               First-time setup (safe to re-run): checks tools, writes every config
+ *                                   file with matching random secrets, installs, migrates, builds.
+ *   node app.js start               Start everything and keep it running (restarts crashed services).
+ *        --no-games                 ...without the game server
+ *        --no-uploads               ...without the asset validation (upload) service
+ *        --no-migrate               ...without applying new database migrations first
+ *   node app.js status              Show which services are reachable.
+ *   node app.js owner-invite        Print a one-time sign-up link for the site owner's account.
+ *   node app.js set-owner <name>    Make an existing account the site owner (restart afterwards).
+ *   node app.js update              git pull, then install, migrate and build again.
+ *   node app.js build | migrate     Run just that step.
+ *
+ * PostgreSQL (13+) and Redis must already be installed and running; this script checks for them but does
+ * not manage them. Ctrl+C stops every service it started.
+ *
+ * "setup" asks a few questions. To run it without questions: node app.js setup --yes, with the standard
+ * PGHOST/PGPORT/PGDATABASE/PGUSER/PGPASSWORD variables and optionally RER_PUBLIC_URL and RER_REDIS set.
+ *
+ * Files it writes (all git-ignored, never commit them - they hold secrets):
+ *   app.config.json                                 launcher choices (port, which services run)
+ *   services/Roblox/Roblox.Website/appsettings.json website config + secrets
+ *   services/Roblox/Roblox.Website/game-servers.json
+ *   services/api/config.json                        database settings for migrations
+ *   services/game-server/config.json                game server config (shares a secret with the website)
+ *   services/2016-roblox-main/config.json           frontend config
+ * plus the storage/ and logs/ folders.
+ */
+
+const fs = require('fs');
+const path = require('path');
+const net = require('net');
+const crypto = require('crypto');
+const readline = require('readline');
+const { spawn, spawnSync } = require('child_process');
+
+const ROOT = __dirname;
+const isWin = process.platform === 'win32';
+const DIR = {
+	website: path.join(ROOT, 'services', 'Roblox', 'Roblox.Website'),
+	solution: path.join(ROOT, 'services', 'Roblox'),
+	frontend: path.join(ROOT, 'services', '2016-roblox-main'),
+	admin: path.join(ROOT, 'services', 'admin'),
+	api: path.join(ROOT, 'services', 'api'),
+	gameServer: path.join(ROOT, 'services', 'game-server'),
+	avs: path.join(ROOT, 'services', 'AssetValidationServiceV2'),
+	storage: path.join(ROOT, 'storage'),
+	logs: path.join(ROOT, 'logs'),
+};
+const FILE = {
+	launcher: path.join(ROOT, 'app.config.json'),
+	appsettings: path.join(DIR.website, 'appsettings.json'),
+	appsettingsExample: path.join(DIR.website, 'appsettings.example.json'),
+	gameServers: path.join(DIR.website, 'game-servers.json'),
+	gameServersExample: path.join(DIR.website, 'game-servers.example.json'),
+	knex: path.join(DIR.api, 'config.json'),
+	gameServerConfig: path.join(DIR.gameServer, 'config.json'),
+	gameServerExample: path.join(DIR.gameServer, 'config.example.json'),
+	frontendConfig: path.join(DIR.frontend, 'config.json'),
+	avsBinary: path.join(DIR.avs, isWin ? 'avs.exe' : 'avs'),
+};
+// Fixed by the code: the website proxies page requests to the frontend on this port (FrontendProxyMiddleware).
+const FRONTEND_PORT = 3185;
+const MIN_NODE_MAJOR = 18;
+
+// ---------------------------------------------------------------------------------------------------------
+// Output helpers
+// ---------------------------------------------------------------------------------------------------------
+const useColor = process.stdout.isTTY && !process.env.NO_COLOR;
+const paint = (code) => (s) => (useColor ? `\x1b[${code}m${s}\x1b[0m` : String(s));
+const c = { red: paint(31), green: paint(32), yellow: paint(33), blue: paint(34), magenta: paint(35), cyan: paint(36), gray: paint(90), bold: paint(1) };
+const say = (...a) => console.log(...a);
+const step = (s) => say('\n' + c.bold(c.cyan('==> ' + s)));
+const ok = (s) => say(c.green('  ok   ') + s);
+const warn = (s) => say(c.yellow('  warn ') + s);
+const fail = (s) => say(c.red('  fail ') + s);
+
+class UserError extends Error {}
+
+// ---------------------------------------------------------------------------------------------------------
+// Small utilities
+// ---------------------------------------------------------------------------------------------------------
+const exists = (p) => fs.existsSync(p);
+const readJson = (p) => JSON.parse(fs.readFileSync(p, 'utf8').replace(/^\uFEFF/, ''));
+const writeJson = (p, v) => fs.writeFileSync(p, JSON.stringify(v, null, 2) + '\n');
+const secret = () => crypto.randomBytes(48).toString('base64');
+const isPlaceholder = (v) => typeof v !== 'string' || v.trim() === '' || v.includes('CHANGE_ME');
+const withSlash = (p) => (p.endsWith(path.sep) ? p : p + path.sep);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Copy keys that exist in `template` but are missing from `target` (recursively). Never overwrites. */
+function fillMissing(target, template) {
+	for (const [k, v] of Object.entries(template)) {
+		if (!(k in target)) target[k] = v;
+		else if (v && typeof v === 'object' && !Array.isArray(v) && target[k] && typeof target[k] === 'object') fillMissing(target[k], v);
+	}
+	return target;
+}
+
+/** Find an executable on PATH. On Windows npm/npx are .cmd files, which need a shell to run. */
+function which(cmd) {
+	const exts = isWin ? (process.env.PATHEXT || '.EXE;.CMD;.BAT').split(';') : [''];
+	for (const dir of (process.env.PATH || '').split(path.delimiter)) {
+		for (const ext of exts) {
+			const full = path.join(dir, cmd + ext.toLowerCase());
+			const fullUpper = path.join(dir, cmd + ext);
+			if (exists(full)) return full;
+			if (exists(fullUpper)) return fullUpper;
+		}
+	}
+	return null;
+}
+
+function capture(cmd, args, opts = {}) {
+	const r = spawnSync(cmd, args, { encoding: 'utf8', shell: isWin && /\.(cmd|bat)$/i.test(cmd), ...opts });
+	return { code: r.status, out: (r.stdout || '') + (r.stderr || ''), error: r.error };
+}
+
+/** Run a command with its output shown; rejects on a non-zero exit. */
+function run(cmd, args, opts = {}) {
+	return new Promise((resolve, reject) => {
+		say(c.gray(`  $ ${path.basename(cmd)} ${args.join(' ')}${opts.cwd ? '   (in ' + path.relative(ROOT, opts.cwd) + ')' : ''}`));
+		const child = spawn(cmd, args, {
+			stdio: 'inherit',
+			shell: isWin && /\.(cmd|bat)$/i.test(cmd),
+			...opts,
+			env: { ...process.env, ...(opts.env || {}) },
+		});
+		child.on('error', reject);
+		child.on('exit', (code) => (code === 0 ? resolve() : reject(new UserError(`${path.basename(cmd)} ${args[0] || ''} failed (exit code ${code})`))));
+	});
+}
+
+const npm = () => which('npm') || (isWin ? 'npm.cmd' : 'npm');
+
+function canConnect(host, port, timeoutMs = 2000) {
+	return new Promise((resolve) => {
+		const s = net.connect({ host, port });
+		const done = (r) => { s.destroy(); resolve(r); };
+		s.setTimeout(timeoutMs, () => done(false));
+		s.once('connect', () => done(true));
+		s.once('error', () => done(false));
+	});
+}
+
+async function ask(rl, question, def) {
+	if (!rl) return def;
+	const answer = await new Promise((r) => rl.question(`  ${question}${def !== undefined && def !== '' ? c.gray(` [${def}]`) : ''}: `, r));
+	return answer.trim() === '' ? def : answer.trim();
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Connection strings
+// ---------------------------------------------------------------------------------------------------------
+/** Parse an Npgsql connection string ("Host=..;Port=..;Database=..;Username=..;Password=.."). */
+function parsePg(conn) {
+	const out = {};
+	const re = /\s*([^=;]+?)\s*=\s*("((?:[^"]|"")*)"|[^;]*)\s*(;|$)/g;
+	let m;
+	while ((m = re.exec(conn || '')) && m[0] !== '') {
+		const value = m[3] !== undefined ? m[3].replace(/""/g, '"') : m[2];
+		out[m[1].toLowerCase()] = value;
+	}
+	return {
+		host: out.host || out.server || '127.0.0.1',
+		port: Number(out.port || 5432),
+		database: out.database || out.db || 'rer',
+		user: out.username || out['user id'] || out.user || 'postgres',
+		password: out.password || '',
+	};
+}
+function formatPg(pg) {
+	const q = (v) => (/[;"=\s]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : v);
+	return `Host=${q(pg.host)};Port=${pg.port};Database=${q(pg.database)};Username=${q(pg.user)};Password=${q(pg.password)}`;
+}
+/** StackExchange.Redis style: "host:port,password=...". Only the endpoint is needed for health checks. */
+function parseRedis(conn) {
+	const endpoint = String(conn || '127.0.0.1:6379').split(',')[0].trim();
+	const i = endpoint.lastIndexOf(':');
+	return i > 0 ? { host: endpoint.slice(0, i), port: Number(endpoint.slice(i + 1)) } : { host: endpoint, port: 6379 };
+}
+function hostPort(url, fallbackPort) {
+	const u = new URL(url);
+	return { host: u.hostname, port: Number(u.port || fallbackPort) };
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Launcher config (app.config.json)
+// ---------------------------------------------------------------------------------------------------------
+const LAUNCHER_DEFAULTS = {
+	websitePort: 5000,
+	// 0.0.0.0 = reachable from other machines. Use 127.0.0.1 when a reverse proxy (nginx, Caddy, Cloudflare Tunnel)
+	// on this machine forwards traffic to the site.
+	listen: '0.0.0.0',
+	services: { frontend: true, assetValidation: true, gameServer: false },
+};
+function loadLauncher() {
+	return fillMissing(exists(FILE.launcher) ? readJson(FILE.launcher) : {}, JSON.parse(JSON.stringify(LAUNCHER_DEFAULTS)));
+}
+
+function loadAppSettings() {
+	if (!exists(FILE.appsettings)) throw new UserError('services/Roblox/Roblox.Website/appsettings.json is missing. Run "node app.js setup" first.');
+	return readJson(FILE.appsettings);
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Database access (uses the "pg" package that services/api installs)
+// ---------------------------------------------------------------------------------------------------------
+function pgModule() {
+	const p = path.join(DIR.api, 'node_modules', 'pg');
+	if (!exists(p)) throw new UserError('Database packages are not installed yet. Run "node app.js setup" first.');
+	return require(p);
+}
+async function withDb(fn, database) {
+	const settings = parsePg(loadAppSettings().Postgres);
+	const { Client } = pgModule();
+	const client = new Client({ ...settings, database: database || settings.database });
+	await client.connect();
+	try { return await fn(client, settings); } finally { await client.end(); }
+}
+
+async function ensureDatabase() {
+	const settings = parsePg(loadAppSettings().Postgres);
+	if (!/^[A-Za-z0-9_]+$/.test(settings.database)) throw new UserError(`Database name "${settings.database}" may only use letters, numbers and _`);
+	try {
+		await withDb(async (db) => {
+			const found = await db.query('SELECT 1 FROM pg_database WHERE datname = $1', [settings.database]);
+			if (found.rowCount === 0) {
+				await db.query(`CREATE DATABASE "${settings.database}"`);
+				ok(`created database "${settings.database}"`);
+			} else ok(`database "${settings.database}" exists`);
+		}, 'postgres');
+	} catch (e) {
+		if (e && e.code === '28P01') throw e; // wrong password: no point trying again
+		// Some hosts don't let this user open the "postgres" maintenance database. The database may still exist.
+		await withDb(async () => ok(`database "${settings.database}" exists`)).catch(() => {
+			throw new UserError(`Could not open or create database "${settings.database}" (${e.message}). Create it yourself, e.g.: createdb ${settings.database}`);
+		});
+	}
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Checks
+// ---------------------------------------------------------------------------------------------------------
+function checkTools({ needGo, needDocker }) {
+	step('Checking installed tools');
+	let good = true;
+	const nodeMajor = Number(process.versions.node.split('.')[0]);
+	if (nodeMajor >= MIN_NODE_MAJOR) ok(`Node.js ${process.versions.node}`);
+	else { fail(`Node.js ${process.versions.node} is too old - install Node ${MIN_NODE_MAJOR} LTS or newer (https://nodejs.org)`); good = false; }
+
+	if (!which('npm')) { fail('npm was not found (it comes with Node.js)'); good = false; }
+
+	const dotnet = which('dotnet');
+	if (!dotnet) {
+		fail('.NET SDK not found - install the .NET 8 SDK (https://dotnet.microsoft.com/download)');
+		good = false;
+	} else {
+		const sdks = capture(dotnet, ['--list-sdks']).out.split('\n').map((l) => parseInt(l, 10)).filter((n) => n > 0);
+		if (sdks.some((v) => v >= 6)) ok(`.NET SDK ${Math.max(...sdks)}`);
+		else { fail('.NET SDK 6 or newer is required (the .NET 8 SDK works) - https://dotnet.microsoft.com/download'); good = false; }
+	}
+
+	const go = which('go');
+	if (go) ok('Go ' + (capture(go, ['version']).out.match(/go\d+(\.\d+)+/) || ['found'])[0]);
+	else if (needGo) warn('Go not found - item/clothing uploads need it (https://go.dev/dl). The site still runs without uploads.');
+
+	if (which('git')) ok('git');
+	else warn('git not found - "node app.js update" needs it');
+
+	if (needDocker) {
+		if (which('docker')) ok('Docker (used by the game server to run game instances)');
+		else warn('Docker not found - the game server starts game instances in Docker on Linux. Games will not launch without it.');
+	}
+	if (!good) throw new UserError('Install the missing tools above, then run "node app.js setup" again.');
+	return { hasGo: !!go };
+}
+
+async function checkDataServices(settings) {
+	const pg = parsePg(settings.Postgres);
+	const redis = parseRedis(settings.Redis);
+	let good = true;
+	if (await canConnect(pg.host, pg.port)) ok(`PostgreSQL reachable at ${pg.host}:${pg.port}`);
+	else {
+		fail(`PostgreSQL is not reachable at ${pg.host}:${pg.port}. Install PostgreSQL 13+ and start it` +
+			(isWin ? ' (Windows installer: https://www.postgresql.org/download/windows/).' : ' (e.g. "sudo apt install postgresql" then "sudo service postgresql start").'));
+		good = false;
+	}
+	if (await canConnect(redis.host, redis.port)) ok(`Redis reachable at ${redis.host}:${redis.port}`);
+	else {
+		fail(`Redis is not reachable at ${redis.host}:${redis.port}. Install Redis and start it` +
+			(isWin ? ' (on Windows, install it inside WSL: "sudo apt install redis-server" then "sudo service redis-server start").' : ' (e.g. "sudo apt install redis-server").'));
+		good = false;
+	}
+	return good;
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// setup: config files
+// ---------------------------------------------------------------------------------------------------------
+async function writeConfigs({ interactive, hasGo }) {
+	step('Configuration');
+	const isNew = !exists(FILE.appsettings);
+	const settings = isNew ? readJson(FILE.appsettingsExample) : readJson(FILE.appsettings);
+	fillMissing(settings, readJson(FILE.appsettingsExample)); // pick up settings added by newer versions
+	const launcher = loadLauncher();
+
+	const rl = interactive ? readline.createInterface({ input: process.stdin, output: process.stdout }) : null;
+	try {
+		if (rl) say(c.gray('  Press Enter to keep the value in [brackets].'));
+		// Public URL players type in their browser.
+		let publicUrl;
+		for (;;) {
+			publicUrl = (await ask(rl, 'Public URL of the site (what players will type in the browser)', process.env.RER_PUBLIC_URL || settings.BaseUrl || 'http://localhost:5000')).replace(/\/+$/, '');
+			try {
+				const u = new URL(publicUrl);
+				if (u.protocol === 'http:' || u.protocol === 'https:') break;
+			} catch { /* fall through */ }
+			if (!rl) throw new UserError(`Invalid public URL "${publicUrl}"`);
+			warn('Please enter a full URL starting with http:// or https://');
+		}
+		settings.BaseUrl = publicUrl;
+		launcher.websitePort = Number(await ask(rl, 'Port the website listens on', launcher.websitePort));
+		const local = ['localhost', '127.0.0.1', '[::1]'].includes(new URL(publicUrl).hostname);
+		if (!exists(FILE.launcher)) launcher.listen = local ? '127.0.0.1' : '0.0.0.0';
+		launcher.listen = await ask(rl, 'Listen address (0.0.0.0 = open to the network, 127.0.0.1 = this machine / reverse proxy only)', launcher.listen);
+
+		const pg = parsePg(isPlaceholder(settings.Postgres) && isNew ? 'Host=127.0.0.1;Port=5432;Database=rer;Username=postgres;Password=' : settings.Postgres);
+		if (pg.password.includes('CHANGE_ME')) pg.password = '';
+		// The standard PostgreSQL environment variables work as defaults (handy for "setup --yes").
+		const env = process.env;
+		if (env.PGHOST) pg.host = env.PGHOST;
+		if (env.PGPORT) pg.port = Number(env.PGPORT);
+		if (env.PGDATABASE) pg.database = env.PGDATABASE;
+		if (env.PGUSER) pg.user = env.PGUSER;
+		if (env.PGPASSWORD) pg.password = env.PGPASSWORD;
+		pg.host = await ask(rl, 'PostgreSQL host', pg.host);
+		pg.port = Number(await ask(rl, 'PostgreSQL port', pg.port));
+		pg.database = await ask(rl, 'PostgreSQL database name (created if missing)', pg.database);
+		pg.user = await ask(rl, 'PostgreSQL user', pg.user);
+		pg.password = await ask(rl, 'PostgreSQL password', pg.password);
+		settings.Postgres = formatPg(pg);
+		settings.Redis = await ask(rl, 'Redis address', process.env.RER_REDIS || settings.Redis || '127.0.0.1:6379');
+
+		const runGames = await ask(rl, 'Run the game server on this machine? (y/n)', launcher.services.gameServer ? 'y' : 'n');
+		launcher.services.gameServer = /^y/i.test(runGames);
+		launcher.services.assetValidation = hasGo || exists(FILE.avsBinary);
+	} finally {
+		if (rl) rl.close();
+	}
+
+	// Secrets: only ever filled in when missing. Existing ones are kept, because changing them logs everyone out
+	// (Jwt), resets IP-based rate limits and bans (IpHashKey) or breaks the link to a running game server.
+	const filled = [];
+	const fill = (obj, key, label) => { if (isPlaceholder(obj[key])) { obj[key] = secret(); filled.push(label); } };
+	settings.Secrets = settings.Secrets || {};
+	settings.Privacy = settings.Privacy || {};
+	settings.Jwt = settings.Jwt || {};
+	settings.AssetValidation = settings.AssetValidation || {};
+	settings.Render = settings.Render || {};
+	fill(settings.Secrets, 'UserAgentBypass', 'Secrets:UserAgentBypass');
+	fill(settings.Secrets, 'Verification', 'Secrets:Verification');
+	fill(settings.Privacy, 'IpHashKey', 'Privacy:IpHashKey');
+	fill(settings, 'Authorization', 'Authorization');
+	fill(settings, 'GameServerAuthorization', 'GameServerAuthorization');
+	fill(settings, 'RccAuthorization', 'RccAuthorization');
+	fill(settings, 'BotAuthorization', 'BotAuthorization');
+	fill(settings.Jwt, 'Sessions', 'Jwt:Sessions');
+	fill(settings.AssetValidation, 'Authorization', 'AssetValidation:Authorization');
+	if (isPlaceholder(settings.AssetValidation.BaseUrl)) settings.AssetValidation.BaseUrl = 'http://127.0.0.1:4300';
+	// The website talks to the game server's render socket (ws://, "thumbnailWebsocketPort") with the game server key.
+	if (isPlaceholder(settings.Render.BaseUrl) || /^https?:/i.test(settings.Render.BaseUrl)) settings.Render.BaseUrl = 'ws://127.0.0.1:3040';
+	if (isPlaceholder(settings.Render.Authorization)) settings.Render.Authorization = settings.GameServerAuthorization;
+
+	// Nobody is owner until "set-owner" is run, so the first stranger to sign up can't become owner.
+	if (isNew) settings.OwnerUserId = '0';
+
+	// Folders: point the example's /srv/rer/... paths at this checkout, and create them.
+	const d = settings.Directories = settings.Directories || {};
+	const want = {
+		Asset: path.join(DIR.storage, 'asset'),
+		Storage: DIR.storage,
+		Thumbnails: path.join(DIR.storage, 'thumbnails'),
+		GroupIcons: path.join(DIR.storage, 'groupicons'),
+		Public: path.join(DIR.api, 'public'),
+		XmlTemplates: path.join(DIR.solution, 'Roblox.Libraries', 'Templates'),
+		JsonData: path.join(DIR.solution, 'Roblox.Libraries', 'Json'),
+		AdminBundle: path.join(DIR.admin, 'public'), // must hold index.html and build/bundle.js
+		EconomyChatBundle: path.join(DIR.storage, 'economychat'),
+	};
+	for (const [k, v] of Object.entries(want)) {
+		// Older example configs pointed AdminBundle at public/build/, which has no index.html.
+		const wrongAdmin = k === 'AdminBundle' && d[k] && !exists(path.join(d[k], 'index.html'));
+		if (!d[k] || d[k].startsWith('/srv/rer/') || !exists(d[k]) || wrongAdmin) d[k] = withSlash(v);
+		fs.mkdirSync(d[k], { recursive: true });
+	}
+	settings.Moderation = settings.Moderation || {};
+	if (!settings.Moderation.FilterListPath || settings.Moderation.FilterListPath.startsWith('/srv/rer/') || !exists(settings.Moderation.FilterListPath))
+		settings.Moderation.FilterListPath = path.join(want.JsonData, 'text-filter.json');
+
+	writeJson(FILE.appsettings, settings);
+	ok(`${isNew ? 'created' : 'updated'} appsettings.json` + (filled.length ? ` (new secrets: ${filled.join(', ')})` : ''));
+
+	if (!exists(FILE.gameServers)) {
+		fs.copyFileSync(FILE.gameServersExample, FILE.gameServers);
+		ok('created game-servers.json');
+	}
+
+	// Migrations (knex) read services/api/config.json - always derived from appsettings so they never disagree.
+	const pg = parsePg(settings.Postgres);
+	writeJson(FILE.knex, { knex: { client: 'pg', connection: { host: pg.host, port: pg.port, user: pg.user, password: pg.password, database: pg.database } } });
+	ok('wrote services/api/config.json');
+
+	// Game server config: its "authorization" must equal GameServerAuthorization.
+	const gs = exists(FILE.gameServerConfig) ? readJson(FILE.gameServerConfig) : readJson(FILE.gameServerExample);
+	fillMissing(gs, readJson(FILE.gameServerExample));
+	gs.authorization = settings.GameServerAuthorization;
+	gs.websiteBotAuth = settings.BotAuthorization;
+	gs.baseUrl = `http://127.0.0.1:${launcher.websitePort}`;
+	writeJson(FILE.gameServerConfig, gs);
+	ok('wrote services/game-server/config.json (secrets match the website)');
+
+	writeJson(FILE.launcher, launcher);
+	ok('wrote app.config.json');
+	return { settings, launcher };
+}
+
+async function writeFrontendConfig(settings) {
+	if (!exists(FILE.frontendConfig)) await run(process.execPath, [path.join('util', 'create_config.js')], { cwd: DIR.frontend });
+	const cfg = readJson(FILE.frontendConfig);
+	cfg.publicRuntimeConfig = cfg.publicRuntimeConfig || {};
+	cfg.publicRuntimeConfig.backend = cfg.publicRuntimeConfig.backend || {};
+	cfg.publicRuntimeConfig.backend.baseUrl = settings.BaseUrl;
+	cfg.publicRuntimeConfig.backend.apiFormat = settings.BaseUrl + '/apisite/{0}{1}';
+	writeJson(FILE.frontendConfig, cfg);
+	ok('frontend config points at ' + settings.BaseUrl);
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// setup: install / build / migrate
+// ---------------------------------------------------------------------------------------------------------
+async function npmInstall(dir) {
+	const hasLock = exists(path.join(dir, 'package-lock.json'));
+	try {
+		await run(npm(), [hasLock ? 'ci' : 'install', '--no-audit', '--no-fund'], { cwd: dir });
+	} catch (e) {
+		if (!hasLock) throw e;
+		warn('npm ci failed, retrying with npm install');
+		await run(npm(), ['install', '--no-audit', '--no-fund'], { cwd: dir });
+	}
+}
+
+async function installAll(launcher) {
+	step('Installing packages (this can take a few minutes)');
+	const dirs = [DIR.api, DIR.frontend, DIR.admin];
+	if (launcher.services.gameServer) dirs.push(DIR.gameServer);
+	for (const dir of dirs) await npmInstall(dir);
+}
+
+async function migrate() {
+	step('Database');
+	await ensureDatabase();
+	await run(process.execPath, [path.join('node_modules', 'knex', 'bin', 'cli.js'), 'migrate:latest'], { cwd: DIR.api });
+}
+
+async function buildAll(launcher) {
+	step('Building the website (.NET)');
+	// The upstream code has hundreds of old compiler warnings; only show errors so real problems stand out.
+	await run(which('dotnet') || 'dotnet', ['build', path.join(DIR.website, 'Roblox.Website.csproj'), '-c', 'Release', '-nologo', '-v', 'q', '-clp:ErrorsOnly']);
+
+	step('Building the frontend');
+	await run(process.execPath, [path.join('node_modules', 'next', 'dist', 'bin', 'next'), 'build'], { cwd: DIR.frontend, env: { NEXT_TELEMETRY_DISABLED: '1' } });
+
+	step('Building the admin panel');
+	await run(process.execPath, [path.join('node_modules', 'webpack', 'bin', 'webpack.js')], { cwd: DIR.admin, env: { NODE_ENV: 'production' } });
+
+	if (launcher.services.gameServer) {
+		step('Building the game server');
+		await run(process.execPath, [path.join('node_modules', 'typescript', 'bin', 'tsc'), '--build', 'tsconfig.json'], { cwd: DIR.gameServer });
+	}
+
+	const go = which('go');
+	if (go) {
+		step('Building the upload validation service (Go)');
+		await run(go, ['build', '-o', path.basename(FILE.avsBinary), '.'], { cwd: DIR.avs });
+	} else if (launcher.services.assetValidation) {
+		warn('Go is not installed, so the upload validation service was not built. Uploads stay disabled.');
+	}
+}
+
+function websiteDll() {
+	const base = path.join(DIR.website, 'bin', 'Release');
+	if (!exists(base)) return null;
+	for (const tfm of fs.readdirSync(base).sort().reverse()) {
+		const dll = path.join(base, tfm, 'Roblox.Website.dll');
+		if (exists(dll)) return dll;
+	}
+	return null;
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// start: process supervisor
+// ---------------------------------------------------------------------------------------------------------
+class Service {
+	constructor(opts) {
+		Object.assign(this, opts);
+		this.failures = 0;
+		this.stopping = false;
+		this.child = null;
+		fs.mkdirSync(DIR.logs, { recursive: true });
+		const logPath = path.join(DIR.logs, this.name + '.log');
+		// Keep at most one old log around so the disk doesn't fill up.
+		try { if (fs.statSync(logPath).size > 20 * 1024 * 1024) fs.renameSync(logPath, logPath + '.old'); } catch { /* no log yet */ }
+		this.log = fs.createWriteStream(logPath, { flags: 'a' });
+	}
+
+	print(line, isErr) {
+		const tag = this.color(`[${this.name}]`.padEnd(13));
+		(isErr ? process.stderr : process.stdout).write(`${tag} ${line}\n`);
+		this.log.write(`${new Date().toISOString()} ${line}\n`);
+	}
+
+	start() {
+		this.startedAt = Date.now();
+		this.print(c.gray(`starting: ${path.basename(this.cmd)} ${this.args.join(' ')}`));
+		const child = spawn(this.cmd, this.args, { cwd: this.cwd, env: { ...process.env, ...this.env }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+		this.child = child;
+		readline.createInterface({ input: child.stdout }).on('line', (l) => this.print(l, false));
+		readline.createInterface({ input: child.stderr }).on('line', (l) => this.print(l, true));
+		child.on('error', (e) => this.print(c.red('could not start: ' + e.message), true));
+		child.on('exit', (code, signal) => {
+			this.child = null;
+			if (this.stopping) { this.print(c.gray('stopped')); this.onStopped && this.onStopped(); return; }
+			// A service that ran for a minute is considered healthy again, so short-lived crashes back off.
+			if (Date.now() - this.startedAt > 60_000) this.failures = 0;
+			this.failures++;
+			const delay = Math.min(30_000, 1000 * 2 ** (this.failures - 1));
+			this.print(c.red(`exited (${signal || 'code ' + code}); restarting in ${Math.round(delay / 1000)}s` + (this.failures >= 5 ? ` - it keeps crashing, check logs/${this.name}.log` : '')), true);
+			this.timer = setTimeout(() => this.start(), delay);
+		});
+	}
+
+	stop() {
+		this.stopping = true;
+		clearTimeout(this.timer);
+		return new Promise((resolve) => {
+			if (!this.child) return resolve();
+			this.onStopped = resolve;
+			this.child.kill('SIGTERM');
+			// Give it 10 seconds to shut down cleanly, then force it.
+			setTimeout(() => { if (this.child) this.child.kill('SIGKILL'); }, 10_000).unref();
+		});
+	}
+}
+
+async function start(flags) {
+	const settings = loadAppSettings();
+	const launcher = loadLauncher();
+	const want = {
+		frontend: launcher.services.frontend,
+		assetValidation: launcher.services.assetValidation && !flags.has('--no-uploads'),
+		gameServer: launcher.services.gameServer && !flags.has('--no-games'),
+	};
+
+	step('Checking PostgreSQL and Redis');
+	if (!(await checkDataServices(settings))) throw new UserError('Start PostgreSQL and Redis, then run "node app.js start" again.');
+	if (!flags.has('--no-migrate')) await migrate();
+
+	const dll = websiteDll();
+	if (!dll) throw new UserError('The website is not built yet. Run "node app.js build" (or "node app.js setup").');
+	// The website reads appsettings.json and game-servers.json from its build folder (a copy made at build time),
+	// so refresh those copies on every start. Otherwise edits made since the last build (e.g. set-owner) are ignored.
+	for (const f of [FILE.appsettings, FILE.gameServers]) {
+		if (exists(f)) fs.copyFileSync(f, path.join(path.dirname(dll), path.basename(f)));
+	}
+	if (want.frontend && !exists(path.join(DIR.frontend, '.next', 'BUILD_ID'))) throw new UserError('The frontend is not built yet. Run "node app.js build".');
+	if (Number(settings.OwnerUserId || 0) === 0) warn('No site owner is set yet - run "node app.js owner-invite" (see the end of this output).');
+
+	const services = [];
+	services.push(new Service({
+		name: 'website', color: c.blue,
+		cmd: which('dotnet') || 'dotnet',
+		args: [dll, '--urls', `http://${launcher.listen.includes(':') ? `[${launcher.listen}]` : launcher.listen}:${launcher.websitePort}`],
+		cwd: DIR.website, // appsettings.json, wwwroot and Razor content are found relative to here
+		// The project targets .NET 6; roll forward lets it run on a newer installed runtime (e.g. .NET 8).
+		env: { ASPNETCORE_ENVIRONMENT: process.env.ASPNETCORE_ENVIRONMENT || 'Production', DOTNET_ROLL_FORWARD: process.env.DOTNET_ROLL_FORWARD || 'Major' },
+	}));
+	if (want.frontend) services.push(new Service({
+		name: 'frontend', color: c.magenta,
+		cmd: process.execPath,
+		args: [path.join('node_modules', 'next', 'dist', 'bin', 'next'), 'start', '-p', String(FRONTEND_PORT), '-H', '127.0.0.1'],
+		cwd: DIR.frontend,
+		env: { NODE_ENV: 'production', NEXT_TELEMETRY_DISABLED: '1' },
+	}));
+	if (want.assetValidation) {
+		if (!exists(FILE.avsBinary)) warn('Upload validation service is not built (needs Go) - uploads are disabled.');
+		else {
+			const avs = hostPort(settings.AssetValidation.BaseUrl, 4300);
+			services.push(new Service({
+				name: 'uploads', color: c.yellow,
+				cmd: FILE.avsBinary, args: [], cwd: DIR.avs,
+				env: { AVS_AUTHORIZATION: settings.AssetValidation.Authorization, AVS_LISTEN: `${avs.host}:${avs.port}` },
+			}));
+		}
+	}
+	if (want.gameServer) {
+		if (!exists(path.join(DIR.gameServer, 'dist', 'index.js'))) warn('Game server is not built - run "node app.js build". Skipping it.');
+		else services.push(new Service({
+			name: 'games', color: c.green,
+			cmd: process.execPath, args: [path.join('dist', 'index.js')], cwd: DIR.gameServer,
+			env: { NODE_ENV: 'production', ENV_FILE: 'production' },
+		}));
+	}
+
+	step(`Starting ${services.map((s) => s.name).join(', ')}  (Ctrl+C to stop)`);
+	for (const s of services) s.start();
+
+	let shuttingDown = false;
+	const shutdown = async () => {
+		if (shuttingDown) { say(c.red('\nForcing exit.')); process.exit(1); }
+		shuttingDown = true;
+		say(c.yellow('\nStopping all services... (press Ctrl+C again to force)'));
+		await Promise.all(services.map((s) => s.stop()));
+		process.exit(0);
+	};
+	process.on('SIGINT', shutdown);
+	process.on('SIGTERM', shutdown);
+	if (isWin) process.on('SIGHUP', shutdown); // console window closed
+
+	// Announce when the site answers.
+	const probeHost = launcher.listen === '0.0.0.0' || launcher.listen === '::' ? '127.0.0.1' : launcher.listen;
+	for (let i = 0; i < 120 && !shuttingDown; i++) {
+		if (await canConnect(probeHost, launcher.websitePort, 1000)) {
+			say('\n' + c.bold(c.green(`  Site is up: ${settings.BaseUrl}   (admin panel: ${settings.BaseUrl}/admin/)`)));
+			if (Number(settings.OwnerUserId || 0) === 0)
+				say(c.yellow('  Next: run "node app.js owner-invite" in another terminal and send the link to the site owner.\n'));
+			return;
+		}
+		await sleep(1000);
+	}
+	if (!shuttingDown) warn(`The website has not opened port ${launcher.websitePort} after 2 minutes - check the [website] output above or logs/website.log`);
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Other commands
+// ---------------------------------------------------------------------------------------------------------
+async function status() {
+	const settings = loadAppSettings();
+	const launcher = loadLauncher();
+	const pg = parsePg(settings.Postgres);
+	const redis = parseRedis(settings.Redis);
+	const gs = exists(FILE.gameServerConfig) ? readJson(FILE.gameServerConfig) : {};
+	const avs = hostPort(settings.AssetValidation.BaseUrl, 4300);
+	const local = launcher.listen === '0.0.0.0' || launcher.listen === '::' ? '127.0.0.1' : launcher.listen;
+	const rows = [
+		['PostgreSQL', pg.host, pg.port, true],
+		['Redis', redis.host, redis.port, true],
+		['Website', local, launcher.websitePort, true],
+		['Frontend', '127.0.0.1', FRONTEND_PORT, launcher.services.frontend],
+		['Uploads (AVS)', avs.host, avs.port, launcher.services.assetValidation],
+		['Game server', '127.0.0.1', gs.port || 3189, launcher.services.gameServer],
+		['Render socket', '127.0.0.1', gs.thumbnailWebsocketPort || 3040, launcher.services.gameServer],
+	];
+	step('Status');
+	for (const [name, host, port, enabled] of rows) {
+		const up = await canConnect(host, port, 1500);
+		const label = up ? c.green('up  ') : enabled ? c.red('down') : c.gray('off ');
+		say(`  ${label}  ${name.padEnd(14)} ${c.gray(host + ':' + port)}`);
+	}
+	say(`\n  Public URL: ${settings.BaseUrl}`);
+	say(`  Owner user id: ${Number(settings.OwnerUserId || 0) || c.yellow('not set (node app.js owner-invite)')}`);
+}
+
+async function ownerInvite() {
+	const settings = loadAppSettings();
+	const id = crypto.randomUUID(); // the sign-up page only accepts GUID invite ids
+	await withDb((db) => db.query('INSERT INTO user_invite (id) VALUES ($1)', [id]));
+	step('Owner sign-up link (works once)');
+	say('\n  ' + c.bold(`${settings.BaseUrl}/auth/signup?inviteId=${id}`) + '\n');
+	say('  1. Send this link privately to the person who will own the site. Anyone with it can create one account.');
+	say('  2. After they have signed up, run:  ' + c.bold('node app.js set-owner <their username>'));
+	say('  3. Restart the site (Ctrl+C, then node app.js start). The owner can then invite and promote staff from /admin/.');
+}
+
+async function setOwner(username) {
+	if (!username) throw new UserError('Usage: node app.js set-owner <username>');
+	const row = await withDb(async (db) => (await db.query('SELECT id, username FROM "user" WHERE lower(username) = lower($1)', [username])).rows[0]);
+	if (!row) throw new UserError(`No account named "${username}" exists yet. Sign up first (node app.js owner-invite creates a link).`);
+	const settings = loadAppSettings();
+	settings.OwnerUserId = String(row.id);
+	writeJson(FILE.appsettings, settings);
+	ok(`${row.username} (user id ${row.id}) is now the site owner.`);
+	say('  Restart the site for this to take effect (Ctrl+C, then node app.js start).');
+}
+
+async function update() {
+	const git = which('git');
+	if (!git) throw new UserError('git is not installed');
+	step('Downloading the latest version');
+	await run(git, ['pull', '--ff-only'], { cwd: ROOT });
+	const launcher = loadLauncher();
+	await installAll(launcher);
+	await writeFrontendConfig(loadAppSettings());
+	await migrate();
+	await buildAll(launcher);
+	step('Update finished. Restart the site: Ctrl+C in the window running it, then node app.js start');
+}
+
+async function setup(flags) {
+	say(c.bold('Retro Economy: Redux - host setup'));
+	const prior = loadLauncher();
+	const { hasGo } = checkTools({ needGo: true, needDocker: prior.services.gameServer });
+	const interactive = !flags.has('--yes') && process.stdin.isTTY;
+	const { settings, launcher } = await writeConfigs({ interactive, hasGo });
+
+	step('Checking PostgreSQL and Redis');
+	const dataOk = await checkDataServices(settings);
+
+	if (!flags.has('--skip-install')) await installAll(launcher);
+	await writeFrontendConfig(settings);
+	if (dataOk) await migrate();
+	else warn('Skipped database migrations - they run automatically on "node app.js start" once PostgreSQL is up.');
+	if (!flags.has('--skip-build')) await buildAll(launcher);
+
+	step('Setup complete');
+	say(`  Start the site:        ${c.bold('node app.js start')}`);
+	say(`  Create the owner:      ${c.bold('node app.js owner-invite')}   (while the site is running)`);
+	say(`  Check what's running:  ${c.bold('node app.js status')}`);
+	if (launcher.listen === '0.0.0.0') say(c.yellow(`\n  The site will listen on all network interfaces (port ${launcher.websitePort}). Use HTTPS in front of it (Cloudflare, Caddy or nginx) before sharing it publicly.`));
+	say(c.gray('\n  Never share or commit appsettings.json, app.config.json or the config.json files: they contain secrets.'));
+}
+
+function help() {
+	const lines = fs.readFileSync(__filename, 'utf8').split('\n');
+	const startI = lines.findIndex((l) => l.includes('node app.js setup'));
+	const endI = lines.findIndex((l, i) => i > startI && l.trim() === '*');
+	say(lines.slice(startI, endI).map((l) => l.replace(/^ \* ?/, '')).join('\n'));
+}
+
+// ---------------------------------------------------------------------------------------------------------
+async function main() {
+	const [command = 'start', ...rest] = process.argv.slice(2);
+	const flags = new Set(rest.filter((a) => a.startsWith('--')));
+	const args = rest.filter((a) => !a.startsWith('--'));
+	switch (command) {
+		case 'setup': return setup(flags);
+		case 'start': return start(flags);
+		case 'status': return status();
+		case 'migrate': return migrate();
+		case 'build': return buildAll(loadLauncher());
+		case 'owner-invite': return ownerInvite();
+		case 'set-owner': return setOwner(args[0]);
+		case 'update': return update();
+		case 'help': case '--help': case '-h': return help();
+		default:
+			fail(`Unknown command "${command}"`);
+			help();
+			process.exitCode = 1;
+	}
+}
+
+main().catch((e) => {
+	if (e instanceof UserError) fail(e.message);
+	else if (e && e.code === 'ECONNREFUSED') fail(`Could not connect to ${e.address}:${e.port} - is PostgreSQL running?`);
+	else if (e && e.code === '28P01') fail('PostgreSQL rejected the password. Run "node app.js setup" again to fix it.');
+	else console.error(e);
+	process.exit(1);
+});

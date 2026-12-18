@@ -1051,10 +1051,23 @@ public class UsersService : ServiceBase, IService
                 userId = userId,
             };
         });
-        // Render outside transaction to prevent deadlock/unnecessary locks
+        // Render outside transaction to prevent deadlock/unnecessary locks.
+        // Done in the background: rendering needs the game server, and while it is down the render call waits
+        // until it comes back, which used to leave sign-up hanging. The thumbnail repair job retries failed renders.
 #if !DEBUG
-        using var av = ServiceProvider.GetOrCreate<AvatarService>();
-        await av.RedrawAvatar(result.userId, Roblox.Configuration.SignupAvatarAssetIds);
+        var newUserId = result.userId;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                using var av = ServiceProvider.GetOrCreate<AvatarService>();
+                await av.RedrawAvatar(newUserId, Roblox.Configuration.SignupAvatarAssetIds);
+            }
+            catch (Exception e)
+            {
+                Roblox.Logging.Writer.Info(Roblox.Logging.LogGroup.SignUp, "Could not draw avatar for new user {0}: {1}", newUserId, e.Message);
+            }
+        });
 #endif
         return result;
     }
@@ -1276,7 +1289,8 @@ public class UsersService : ServiceBase, IService
 
         var didBuyerJoinFromSeller = sellerInvite?.authorId == buyerUserId;
         var didSellerJoinFromBuyer = buyerInvite?.authorId == sellerId;
-        var usersInvitedBySamePerson = sellerInvite != null && buyerInvite != null && sellerInvite.authorId == buyerInvite.authorId;
+        // authorId 0 = invite made by the host (app.js owner-invite), not by a person, so it links nobody.
+        var usersInvitedBySamePerson = sellerInvite != null && buyerInvite != null && sellerInvite.authorId > 0 && sellerInvite.authorId == buyerInvite.authorId;
         var didAnyUserJoinFromInviteByRelatedParty = 
             didBuyerJoinFromSeller || 
             didSellerJoinFromBuyer || 

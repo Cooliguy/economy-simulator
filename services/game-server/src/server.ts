@@ -160,7 +160,7 @@ ws.on('connection', (c, req) => {
 		console.log('[info] closing bad conn due to no key');
 		return c.close();
 	}
-	if (key !== conf.authorization) {
+	if (!safeEquals(key, conf.authorization)) {
 		console.log('[info] closing bad conn due to non-matching key');
 		return c.close();
 	}
