@@ -22,7 +22,7 @@
 | PostgreSQL | 13 or newer | the database |
 | Redis | any recent | sessions, rate limits, caches |
 | Go | optional | item and clothing uploads |
-| git | optional | `node app.js update` |
+| git | optional | updates in a git checkout (otherwise `app.js` downloads the code itself) |
 
 The site runs on Linux, or on Windows with WSL for Redis. A small VPS works: 2 CPU cores and 4 GB of RAM is plenty to start.
 
@@ -61,8 +61,28 @@ You can re-run it safely.
 | `node app.js status` | Show which parts answer |
 | `node app.js owner-invite` | Print a one-time sign-up link for the owner |
 | `node app.js set-owner <username>` | Make that account the owner, then restart |
-| `node app.js update` | `git pull`, then install, migrate and build again |
+| `node app.js update` | Get the newest code now, then install and build again (restart afterwards) |
 | `node app.js build` / `migrate` | Just that step |
+
+### Automatic updates
+
+`node app.js` and `node app.js start` keep the site up to date by themselves:
+
+1. Every 10 minutes, `app.js` asks GitHub for the newest commit on its branch (`RER_REPO`, `RER_BRANCH`).
+2. If the code here is older, it gets the new code:
+   - in a git checkout, with `git merge --ff-only` (skipped if you have local changes or are on another branch);
+   - otherwise, it downloads that commit and copies it over the folder. Your config files, `storage/` and `logs/` are kept, because they aren't part of the code.
+3. It installs packages where the package lists changed, then builds. The site keeps running meanwhile (on Windows, it stops first, because Windows locks running files).
+4. It stops the services and starts them again on the new code. New database migrations run on that start, and a new `app.js` is used too.
+
+If a check or build fails, the site keeps running and `app.js` tries again at the next check. To control it:
+
+| Setting | Effect |
+| --- | --- |
+| `RER_AUTO_UPDATE=0` or `--no-auto-update` | No automatic updates (`node app.js update` still works) |
+| `RER_UPDATE_MINUTES=30` | Check every 30 minutes instead of 10 |
+
+The game app updates itself too, from this repository's [releases](https://github.com/Cooliguy/economy-simulator/releases): it downloads a new version in the background and installs it when the player closes it. A new app version reaches players once a release is published (Actions → RE:R game → Run workflow, with a tag like `v1.0.2`).
 
 For setup with no questions, `app.js` reads these environment variables:
 

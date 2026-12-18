@@ -253,3 +253,6 @@ input[type=color] { padding: 0; width: 40px; height: 26px; }
 .help td:first-child { white-space: nowrap; font-family: Consolas, 'Cascadia Mono', monospace; font-size: 12.5px; }
 .builder-bar select { padding: 4px 6px; font-size: 12px; }
 .prop input[type=number]::-webkit-inner-spin-button, .prop input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+
+.update-note { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; font-size: 13px; }
+.update-note:empty { display: none; }

@@ -43,6 +43,8 @@ Everything that runs the games was written for RE:R: the engine, the game server
 2. Make an account on **[rer.framebound.win](https://rer.framebound.win)**.
 3. Open any game and press **Play**. The app opens and puts you in the game.
 
+The app keeps itself up to date: it checks for a new version every 30 minutes, downloads it in the background and installs it when you close the app (or press **Restart now** on its home page).
+
 **Controls:**
 
 | Key | Action |
@@ -149,7 +151,9 @@ node app.js start      # runs the website, game server and the rest; restarts an
 | `node app.js status` | Show what's running |
 | `node app.js owner-invite` | Make a sign-up link for the owner account |
 | `node app.js set-owner <name>` | Make that account the site owner |
-| `node app.js update` | Pull the latest code and rebuild |
+| `node app.js update` | Get the latest code now and rebuild |
+
+**Updates are automatic.** While the site runs, `app.js` checks GitHub for new code every 10 minutes. When it finds some, it downloads it, installs and builds it while the site keeps running, then restarts on the new code (a few seconds of downtime). Set `RER_AUTO_UPDATE=0` to turn this off, or `RER_UPDATE_MINUTES` to change how often it checks.
 
 > **For games**, players' apps connect to your server on TCP ports **53640–53649**, so open them in your firewall or router.
 > If the site is behind Cloudflare, point a separate DNS-only (grey cloud) name such as `games.example.com` at the server for games.

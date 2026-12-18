@@ -6,6 +6,7 @@ const fs = require('fs');
 const { app, BrowserWindow, ipcMain, dialog, shell, utilityProcess, Menu } = require('electron');
 const { Settings, siteOrigin } = require('./settings');
 const site = require('./site');
+const { startUpdater } = require('./updater');
 
 const PROTOCOL = 'rbxrer';
 const isDev = !app.isPackaged;
@@ -21,6 +22,7 @@ if (!app.requestSingleInstanceLock()) {
 	let settings = null;
 	let pendingLink = process.argv.find((a) => a.startsWith(PROTOCOL + '://')) || null;
 	let tester = null;
+	let updater = null;
 
 	const send = (channel, payload) => win && !win.isDestroyed() && win.webContents.send(channel, payload);
 
@@ -135,6 +137,8 @@ if (!app.requestSingleInstanceLock()) {
 			return { ok: false, status: e.status || 0, message: e.message };
 		}
 	});
+	ipcMain.handle('update:state', async () => (updater ? updater.state() : { status: 'off' }));
+	ipcMain.handle('update:install', async () => updater && updater.install());
 	ipcMain.handle('site:texture', async (_e, origin, id) => {
 		try {
 			return { ok: true, ...(await site.texture(checkSite(origin), id)) };
@@ -205,6 +209,7 @@ if (!app.requestSingleInstanceLock()) {
 	app.whenReady().then(() => {
 		settings = new Settings(app.getPath('userData'), require('../../package.json').rerHomeSites || []);
 		createWindow();
+		updater = startUpdater(send);
 	});
 	app.on('window-all-closed', () => {
 		if (tester) tester.kill();

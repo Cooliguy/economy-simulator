@@ -18,3 +18,9 @@ services/admin/public/build/
 services/AssetValidationServiceV2/avs
 services/AssetValidationServiceV2/avs.exe
 dump.rdb
+
+# app.js updates
+.rer-version
+.rer-update/
+.rer-update.tar.gz
+.rer-code.tar.gz

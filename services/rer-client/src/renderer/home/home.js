@@ -22,6 +22,10 @@ export class Home {
 		this.places = null;
 		this.root = el('div', { class: 'home' });
 		container.append(this.root);
+		// app updates: downloaded in the background by the main process, shown at the bottom of the side bar
+		this.updateEl = el('div', { class: 'update-note' });
+		this.offUpdate = window.rer.onUpdateStatus((u) => this.showUpdate(u));
+		window.rer.updateState().then((u) => this.showUpdate(u)).catch(() => {});
 		this.refresh();
 	}
 
@@ -106,10 +110,27 @@ export class Home {
 				this.sites.length ? null : el('div', { class: 'muted' }, 'None yet.')),
 			this.addSiteForm(),
 			el('div', { class: 'grow' }),
+			this.updateEl,
 			el('div', { class: 'muted' }, `RE:R app ${this.version || ''}`),
 		);
 		const main = el('div', { class: 'home-main' }, ...this.mainContent());
 		this.root.replaceChildren(side, main);
+	}
+
+	showUpdate(u) {
+		if (!u) return;
+		const parts = [];
+		if (u.status === 'checking') parts.push(el('div', { class: 'muted' }, 'Checking for updates...'));
+		else if (u.status === 'current') parts.push(el('div', { class: 'muted' }, 'Up to date'));
+		else if (u.status === 'error') parts.push(el('div', { class: 'muted' }, 'Could not check for updates. Trying again later.'));
+		else if (u.status === 'downloading') parts.push(el('div', {}, `Downloading update ${u.newVersion || ''}... ${u.percent || 0}%`));
+		else if (u.status === 'ready') {
+			parts.push(
+				el('div', {}, `Update ${u.newVersion || ''} is ready.`),
+				el('button', { class: 'btn small primary', onclick: () => window.rer.installUpdate() }, 'Restart now'),
+				el('div', { class: 'muted' }, 'Or it installs when you close the app.'));
+		}
+		this.updateEl.replaceChildren(...parts);
 	}
 
 	addSiteForm() {
@@ -190,6 +211,7 @@ export class Home {
 	}
 
 	dispose() {
+		if (this.offUpdate) this.offUpdate();
 		this.root.remove();
 	}
 }

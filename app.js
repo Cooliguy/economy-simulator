@@ -13,11 +13,17 @@
  *        --no-games                 ...without the game server
  *        --no-uploads               ...without the asset validation (upload) service
  *        --no-migrate               ...without applying new database migrations first
+ *        --no-auto-update           ...without checking for (and installing) new code
  *   node app.js status              Show which services are reachable.
  *   node app.js owner-invite        Print a one-time sign-up link for the site owner's account.
  *   node app.js set-owner <name>    Make an existing account the site owner (restart afterwards).
- *   node app.js update              git pull, then install, migrate and build again.
+ *   node app.js update              Get the newest code now, then install and build again (restart afterwards).
  *   node app.js build | migrate     Run just that step.
+ *
+ * Updates: while the site runs, app.js checks GitHub for new code on its branch every 10 minutes. When there is
+ * some, it downloads it (or runs git pull in a git checkout), installs and builds it while the site keeps running,
+ * then restarts the services on the new code (migrations run on that start). Set RER_AUTO_UPDATE=0 or pass
+ * --no-auto-update to turn this off, and RER_UPDATE_MINUTES to check more or less often.
  *
  * PostgreSQL (13+) and Redis must already be installed and running; this script checks for them but does
  * not manage them. Ctrl+C stops every service it started.
@@ -649,6 +655,7 @@ async function start(flags) {
 
 	step(`Starting ${services.map((s) => s.name).join(', ')}  (Ctrl+C to stop)`);
 	for (const s of services) s.start();
+	if (autoUpdateOn(flags)) scheduleUpdates(() => Promise.all(services.map((s) => s.stop())));
 
 	let shuttingDown = false;
 	const shutdown = async () => {
@@ -729,16 +736,10 @@ async function setOwner(username) {
 }
 
 async function update() {
-	const git = which('git');
-	if (!git) throw new UserError('git is not installed');
-	step('Downloading the latest version');
-	await run(git, ['pull', '--ff-only'], { cwd: ROOT });
-	const launcher = loadLauncher();
-	await installAll(launcher);
-	await writeFrontendConfig(loadAppSettings());
-	await migrate();
-	await buildAll(launcher);
-	step('Update finished. Restart the site: Ctrl+C in the window running it, then node app.js start');
+	step(`Checking ${REPO} (${BRANCH}) for new code`);
+	const updated = await getUpdate();
+	if (!updated) return ok('Already up to date');
+	step('Update finished. Restart the site (Ctrl+C, then node app.js) - a running site does this by itself');
 }
 
 async function setup(flags) {
@@ -774,6 +775,198 @@ function help() {
 
 // ---------------------------------------------------------------------------------------------------------
 // ---------------------------------------------------------------------------------------------------------
+// Updates: find new code on GitHub, download it, install and build it, restart on it
+// ---------------------------------------------------------------------------------------------------------
+const VERSION_FILE = path.join(ROOT, '.rer-version'); // the commit downloaded code came from (not used with git)
+const UPDATE_EXIT_CODE = 75; // "restart me on the new code", for the supervisor in main()
+
+function updateMinutes() {
+	const v = process.env.RER_UPDATE_MINUTES;
+	const n = v === undefined || v === '' ? 10 : Number(v);
+	return Number.isFinite(n) && n >= 0 ? n : 10;
+}
+const autoUpdateOn = (flags) => process.env.RER_AUTO_UPDATE !== '0' && !flags.has('--no-auto-update') && updateMinutes() > 0;
+const isGitCheckout = () => exists(path.join(ROOT, '.git')) && !!which('git');
+
+/** GET a small text resource over HTTPS (follows redirects). */
+function httpsText(url, redirects = 5) {
+	return new Promise((resolve, reject) => {
+		const req = require('https').get(url, { headers: { 'user-agent': 'rer-app-js' }, timeout: 30_000 }, (res) => {
+			if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location && redirects > 0) {
+				res.resume();
+				return resolve(httpsText(new URL(res.headers.location, url).toString(), redirects - 1));
+			}
+			if (res.statusCode !== 200) {
+				res.resume();
+				return reject(new UserError(`${url} answered HTTP ${res.statusCode}`));
+			}
+			let text = '';
+			res.setEncoding('utf8');
+			res.on('data', (d) => {
+				text += d;
+				if (text.length > 2_000_000) req.destroy(new Error('answer too large'));
+			});
+			res.on('end', () => resolve(text));
+		});
+		req.on('timeout', () => req.destroy(new Error('timed out')));
+		req.on('error', reject);
+	});
+}
+
+/**
+ * The newest commit on the branch, from GitHub's git endpoint (the same one "git fetch" uses, so there is no API
+ * rate limit). Lines look like "<4 hex length><40 hex sha> refs/heads/<branch>\n".
+ */
+async function latestCommit() {
+	const text = await httpsText(`https://github.com/${REPO}.git/info/refs?service=git-upload-pack`);
+	const branch = BRANCH.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+	const m = new RegExp(`(?:^|\\n)[0-9a-f]{4}([0-9a-f]{40}) refs/heads/${branch}(?:\\0|\\n)`).exec(text);
+	if (!m) throw new UserError(`Branch ${BRANCH} was not found in ${REPO}`);
+	return m[1];
+}
+
+function currentCommit() {
+	if (isGitCheckout()) {
+		const r = capture('git', ['rev-parse', 'HEAD'], { cwd: ROOT });
+		return r.code === 0 ? r.out.trim() : null;
+	}
+	try {
+		return fs.readFileSync(VERSION_FILE, 'utf8').trim() || null;
+	} catch {
+		return null;
+	}
+}
+
+/** Download one commit of the code and unpack it over this folder. Files that are not in the code are kept. */
+async function downloadCommit(sha) {
+	if (!which('tar')) throw new UserError('"tar" is needed to unpack the code.');
+	const archive = path.join(ROOT, '.rer-update.tar.gz');
+	const unpacked = path.join(ROOT, '.rer-update');
+	fs.rmSync(unpacked, { recursive: true, force: true });
+	fs.mkdirSync(unpacked, { recursive: true });
+	try {
+		await download(`https://codeload.github.com/${REPO}/tar.gz/${sha}`, archive);
+		await run('tar', ['-xzf', archive, '--strip-components=1', '-C', unpacked]);
+		if (!exists(path.join(unpacked, 'services', 'Roblox'))) throw new UserError('The downloaded code looks incomplete');
+		// only now, with the whole download unpacked, replace the files
+		fs.cpSync(unpacked, ROOT, { recursive: true, force: true });
+		fs.writeFileSync(VERSION_FILE, sha + '\n');
+	} finally {
+		fs.rmSync(unpacked, { recursive: true, force: true });
+		fs.rmSync(archive, { force: true });
+	}
+}
+
+/** Hashes of the package lists, to install packages only where they changed. */
+function packageListHashes(dirs) {
+	const out = {};
+	for (const dir of dirs) {
+		try {
+			out[dir] = crypto.createHash('sha256').update(fs.readFileSync(path.join(dir, 'package-lock.json'))).digest('hex');
+		} catch {
+			out[dir] = null;
+		}
+	}
+	return out;
+}
+
+/**
+ * Get the newest code if there is any, then install and build it. Returns false when already up to date.
+ * beforeBuild runs once the code is in place, before building (used on Windows, where running files are locked).
+ */
+async function getUpdate({ beforeBuild } = {}) {
+	const git = isGitCheckout();
+	let latest;
+	if (git) {
+		// a checkout is up to date when it already has the branch's newest commit (it may also have newer ones)
+		const r = capture('git', ['fetch', '--quiet', 'origin', BRANCH], { cwd: ROOT });
+		if (r.code !== 0) throw new UserError('git fetch failed: ' + r.out.trim().split('\n').pop());
+		latest = capture('git', ['rev-parse', 'FETCH_HEAD'], { cwd: ROOT }).out.trim();
+		if (capture('git', ['merge-base', '--is-ancestor', latest, 'HEAD'], { cwd: ROOT }).code === 0) return false;
+	} else {
+		latest = await latestCommit();
+		if (currentCommit() === latest) return false;
+	}
+	const current = currentCommit();
+	step(`New code on ${BRANCH}: ${current ? current.slice(0, 7) : 'unknown'} -> ${latest.slice(0, 7)}`);
+	const launcher = loadLauncher();
+	const dirs = [DIR.api, DIR.frontend, DIR.admin];
+	if (launcher.services.gameServer) dirs.push(DIR.engine, DIR.gameServer);
+	const before = packageListHashes(dirs);
+
+	if (git) {
+		const branch = capture('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: ROOT }).out.trim();
+		if (branch !== BRANCH) throw new UserError(`This checkout is on branch ${branch}, but updates follow ${BRANCH}. Switch branch or set RER_BRANCH.`);
+		if (capture('git', ['status', '--porcelain', '--untracked-files=no'], { cwd: ROOT }).out.trim())
+			throw new UserError('This checkout has local changes, so it was not updated. Commit or undo them.');
+		await run('git', ['merge', '--ff-only', latest], { cwd: ROOT });
+	} else {
+		await downloadCommit(latest);
+	}
+	ok('Code updated');
+
+	const after = packageListHashes(dirs);
+	for (const dir of dirs) {
+		if (before[dir] !== after[dir] || !exists(path.join(dir, 'node_modules'))) await npmInstall(dir);
+	}
+	await writeFrontendConfig(loadAppSettings());
+	if (beforeBuild) await beforeBuild();
+	await buildAll(launcher);
+	return true;
+}
+
+/** While the site runs: check for new code now and then, and restart on it. */
+function scheduleUpdates(stopServices) {
+	const every = updateMinutes() * 60_000;
+	let busy = false;
+	let stopped = false;
+	const check = async () => {
+		if (busy) return;
+		busy = true;
+		try {
+			const updated = await getUpdate({
+				beforeBuild: isWin ? async () => { stopped = true; await stopServices(); } : null,
+			});
+			if (updated) {
+				step('Restarting on the new code');
+				if (!stopped) await stopServices();
+				process.exit(UPDATE_EXIT_CODE);
+			}
+		} catch (e) {
+			warn(`Update check failed: ${e.message || e}. Trying again in ${updateMinutes()} minutes.`);
+			// on Windows the services were stopped to build: bring them back on whatever is there now
+			if (stopped) process.exit(UPDATE_EXIT_CODE);
+		} finally {
+			busy = false;
+		}
+	};
+	setTimeout(check, 60_000).unref();
+	setInterval(check, every).unref();
+	say(c.gray(`  Checking ${REPO} (${BRANCH}) for updates every ${updateMinutes()} minutes. RER_AUTO_UPDATE=0 turns this off.`));
+}
+
+/**
+ * "start" and "auto" run under a small supervisor: it starts the real launcher as a child process and starts it
+ * again when it exits to restart on new code. That way a new app.js is picked up too.
+ */
+function supervise() {
+	return new Promise(() => {
+		let child = null;
+		const launch = () => {
+			child = spawn(process.execPath, process.argv.slice(1), { stdio: 'inherit', env: { ...process.env, RER_SUPERVISED: '1' } });
+			child.on('exit', (code, signal) => {
+				if (code === UPDATE_EXIT_CODE) return launch();
+				process.exit(code === null ? (signal ? 1 : 0) : code);
+			});
+		};
+		// Ctrl+C reaches the child too (same console); a panel's stop signal may only reach this process.
+		process.on('SIGINT', () => {});
+		for (const sig of ['SIGTERM', 'SIGHUP']) process.on(sig, () => (child ? child.kill(sig) : process.exit(0)));
+		launch();
+	});
+}
+
+// ---------------------------------------------------------------------------------------------------------
 // Hosting panels: fetch the code, show a "starting up" page, set up on first start
 // ---------------------------------------------------------------------------------------------------------
 function download(url, file, redirects = 5) {
@@ -801,7 +994,8 @@ async function fetchCode() {
 	step(`Downloading the RE:R code (${REPO}, branch ${BRANCH})`);
 	if (!which('tar')) throw new UserError('"tar" is needed to unpack the code. Install it, or upload the whole repository instead of only app.js.');
 	const archive = path.join(ROOT, '.rer-code.tar.gz');
-	await download(`https://codeload.github.com/${REPO}/tar.gz/refs/heads/${BRANCH}`, archive);
+	const sha = await latestCommit().catch(() => null); // remembered, so updates know what is installed
+	await download(`https://codeload.github.com/${REPO}/tar.gz/${sha || 'refs/heads/' + BRANCH}`, archive);
 	// keep files that already exist (this app.js, configs): GNU tar --skip-old-files, otherwise -k
 	const tarArgs = (keep) => ['-xzf', archive, keep, '--strip-components=1', '-C', ROOT];
 	await run('tar', tarArgs(isWin ? '-k' : '--skip-old-files')).catch(() => run('tar', tarArgs('-k'))).catch(() => {
@@ -809,6 +1003,7 @@ async function fetchCode() {
 	});
 	fs.rmSync(archive, { force: true });
 	if (!exists(path.join(ROOT, 'services', 'Roblox'))) throw new UserError('The code could not be unpacked. Upload the whole repository instead of only app.js.');
+	if (sha) fs.writeFileSync(VERSION_FILE, sha + '\n');
 	ok('Code downloaded');
 }
 
@@ -859,6 +1054,7 @@ async function main() {
 	const [command = 'auto', ...rest] = process.argv.slice(2);
 	const flags = new Set(rest.filter((a) => a.startsWith('--')));
 	const args = rest.filter((a) => !a.startsWith('--'));
+	if (['auto', 'start'].includes(command) && !process.env.RER_SUPERVISED) return supervise();
 	if (!['help', '--help', '-h', 'auto'].includes(command)) await fetchCode();
 	switch (command) {
 		case 'auto': return auto(flags);
