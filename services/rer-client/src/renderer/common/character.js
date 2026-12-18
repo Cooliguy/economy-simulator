@@ -1,6 +1,9 @@
-// The RE:R character: a round-headed toy figure with capsule limbs. 5 studs tall (the collision box is 2 x 5 x 2,
-// feet at the object's origin). Body colours come from the player's avatar on the website.
+// The RE:R character: the classic blocky figure (box torso, arms and legs, a rounded head with a smiley face).
+// The shapes come from assets/models/r6_rigged.fbx, turned into character-mesh.json by tools/convert-character.mjs.
+// About 5 studs tall (the collision box is 2 x 5 x 2, feet at the object's origin), facing -Z.
+// Body colours come from the player's avatar on the website.
 import * as THREE from 'three';
+import MODEL from './character-mesh.json';
 
 const DEFAULT_COLORS = {
 	head: '#f2c79b',
@@ -11,15 +14,60 @@ const DEFAULT_COLORS = {
 	rightLeg: '#33415c',
 };
 
-const mat = (color) => new THREE.MeshStandardMaterial({ color: new THREE.Color(color), roughness: 0.6 });
+const U = 0.9; // one body "unit": the torso is 2 x 2 x 1 units
 
-function limb(radius, length, color) {
-	// pivot at the top so it swings from the shoulder / hip
+// The model's parts, built once and shared by every character.
+const geometries = {};
+function geometry(part) {
+	if (geometries[part]) return geometries[part];
+	const p = MODEL.parts[part];
+	const g = new THREE.BufferGeometry();
+	g.setAttribute('position', new THREE.Float32BufferAttribute(p.position, 3));
+	g.setAttribute('normal', new THREE.Float32BufferAttribute(p.normal, 3));
+	if (p.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(p.uv, 2));
+	g.setIndex(p.index);
+	g.scale(U, U, U);
+	return (geometries[part] = g);
+}
+
+/** The face texture for the head: white (the material colour tints it) with a smiley drawn on the front. */
+let faceTexture = null;
+function face() {
+	if (faceTexture) return faceTexture;
+	const size = 512;
+	const canvas = document.createElement('canvas');
+	canvas.width = canvas.height = size;
+	const g = canvas.getContext('2d');
+	g.fillStyle = '#ffffff';
+	g.fillRect(0, 0, size, size);
+	// Draw in head units (x across, y up, the head's middle at y 0.5) using the model's map from head to texture.
+	const { u, v } = MODEL.parts.head.faceMap;
+	g.setTransform(u[0] * size, 0, 0, -v[0] * size, u[1] * size, (1 - v[1]) * size);
+	g.fillStyle = '#1b1b1f';
+	for (const x of [-0.17, 0.17]) {
+		g.beginPath();
+		g.ellipse(x, 0.62, 0.055, 0.1, 0, 0, Math.PI * 2);
+		g.fill();
+	}
+	g.strokeStyle = '#1b1b1f';
+	g.lineWidth = 0.06;
+	g.lineCap = 'round';
+	g.beginPath();
+	g.arc(0, 0.5, 0.23, Math.PI * 1.2, Math.PI * 1.8);
+	g.stroke();
+	faceTexture = new THREE.CanvasTexture(canvas);
+	faceTexture.colorSpace = THREE.SRGBColorSpace;
+	faceTexture.anisotropy = 4;
+	return faceTexture;
+}
+
+/** One part of the body, swinging from its joint at (x, y). */
+function part(name, color, x, y, map) {
 	const pivot = new THREE.Group();
-	const mesh = new THREE.Mesh(new THREE.CapsuleGeometry(radius, length - radius * 2, 6, 12), mat(color));
-	mesh.position.y = -length / 2;
+	const mesh = new THREE.Mesh(geometry(name), new THREE.MeshStandardMaterial({ color: new THREE.Color(color), roughness: 0.7, map: map || null }));
 	mesh.castShadow = true;
 	pivot.add(mesh);
+	pivot.position.set(x, y, 0);
 	return pivot;
 }
 
@@ -55,40 +103,22 @@ export class Character {
 		this.body = new THREE.Group(); // tilts when dead
 		this.root.add(this.body);
 
-		const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.75, 0.5, 6, 16), mat(c.torso));
-		torso.scale.set(1.05, 1, 0.7);
-		torso.position.y = 2.75;
-		torso.castShadow = true;
-		this.body.add(torso);
+		const legTop = U * 2; // hips
+		const torsoTop = legTop + U * 2; // shoulders
 
-		const head = new THREE.Group();
-		const skull = new THREE.Mesh(new THREE.SphereGeometry(0.72, 24, 18), mat(c.head));
-		skull.castShadow = true;
-		head.add(skull);
-		const eyeMat = new THREE.MeshStandardMaterial({ color: 0x1b1b24, roughness: 0.3 });
-		for (const x of [-0.24, 0.24]) {
-			const eye = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), eyeMat);
-			eye.scale.set(1, 1.5, 0.6);
-			eye.position.set(x, 0.08, -0.66);
-			head.add(eye);
-		}
-		head.position.y = 4.25;
-		this.body.add(head);
-		this.head = head;
-
-		this.leftArm = limb(0.26, 1.7, c.leftArm);
-		this.leftArm.position.set(-1.0, 3.45, 0);
-		this.rightArm = limb(0.26, 1.7, c.rightArm);
-		this.rightArm.position.set(1.0, 3.45, 0);
-		this.leftLeg = limb(0.33, 1.95, c.leftLeg);
-		this.leftLeg.position.set(-0.4, 1.9, 0);
-		this.rightLeg = limb(0.33, 1.95, c.rightLeg);
-		this.rightLeg.position.set(0.4, 1.9, 0);
+		this.body.add(part('torso', c.torso, 0, legTop));
+		this.head = part('head', c.head, 0, torsoTop, face());
+		this.body.add(this.head);
+		// The figure faces -Z, so its left side is at -X.
+		this.leftArm = part('leftArm', c.leftArm, -U * 1.5, torsoTop);
+		this.rightArm = part('rightArm', c.rightArm, U * 1.5, torsoTop);
+		this.leftLeg = part('leftLeg', c.leftLeg, -U * 0.5, legTop);
+		this.rightLeg = part('rightLeg', c.rightLeg, U * 0.5, legTop);
 		this.body.add(this.leftArm, this.rightArm, this.leftLeg, this.rightLeg);
 
 		if (showName && name) {
 			this.tag = nameTag(name);
-			this.tag.position.y = 5.6;
+			this.tag.position.y = torsoTop + U * 1.9;
 			this.root.add(this.tag);
 		}
 		this.phase = 0;
@@ -134,12 +164,11 @@ export class Character {
 	}
 
 	dispose() {
+		// Geometry and the face texture are shared between characters; only the materials and name tag are ours.
 		this.root.traverse((o) => {
-			if (o.geometry) o.geometry.dispose();
-			if (o.material) {
-				if (o.material.map) o.material.map.dispose();
-				o.material.dispose();
-			}
+			if (!o.material) return;
+			if (o.material.map && o.material.map !== faceTexture) o.material.map.dispose();
+			o.material.dispose();
 		});
 	}
 }
