@@ -30,7 +30,7 @@
  *
  * On a hosting panel (only app.js uploaded, started as plain "node app.js"):
  *   - if the rest of the code is missing, it is downloaded from GitHub first (RER_REPO / RER_BRANCH change where from);
- *   - the website listens on the port the host gives (PORT or SERVER_PORT);
+ *   - the website listens on port 34984, or on the port the host gives (PORT or SERVER_PORT, or set RER_PORT);
  *   - the first start runs setup without questions, then starts the site. A "starting up" page answers on
  *     that port meanwhile. Set PGHOST/PGUSER/PGPASSWORD/PGDATABASE, RER_REDIS and RER_PUBLIC_URL if the defaults
  *     do not fit.
@@ -60,8 +60,10 @@ const ROOT = __dirname;
 const REPO = process.env.RER_REPO || 'Cooliguy/economy-simulator';
 const BRANCH = process.env.RER_BRANCH || 'claude/awesome-cray-lhxhjb';
 const HOME_URL = 'https://rer.framebound.win';
-// Port given by a hosting panel (Pterodactyl uses SERVER_PORT, most others PORT).
-const HOST_PORT = Number(process.env.PORT || process.env.SERVER_PORT) || 0;
+// The website's port: the one a hosting panel gives (Pterodactyl uses SERVER_PORT, most others PORT), or
+// RER_PORT, or 34984 (the port rer.framebound.win's server uses). It listens on all interfaces.
+const DEFAULT_PORT = 34984;
+const HOST_PORT = Number(process.env.PORT || process.env.SERVER_PORT || process.env.RER_PORT) || DEFAULT_PORT;
 const isWin = process.platform === 'win32';
 const DIR = {
 	website: path.join(ROOT, 'services', 'Roblox', 'Roblox.Website'),

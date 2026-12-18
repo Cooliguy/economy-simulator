@@ -102,7 +102,7 @@ Some hosts only let you upload files and set a start command, such as Pterodacty
 On the first start, `app.js` does this:
 
 1. Downloads the rest of the code from GitHub. Set `RER_REPO` or `RER_BRANCH` to change where from.
-2. Listens on the port the panel gives (`PORT` or `SERVER_PORT`).
+2. Listens on port **34984** on all network interfaces, or on the port the panel gives (`PORT` or `SERVER_PORT`). Set `RER_PORT` to choose another port.
 3. Sets itself up with no questions, then starts the site.
 
 While it sets up, a "starting up" page answers on that port. If something is missing, such as PostgreSQL, the page says what. The console says how to fix it.
