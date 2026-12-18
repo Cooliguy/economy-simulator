@@ -26,7 +26,6 @@ async function main() {
 	const checked = placeLib.validatePlace(info.place);
 	if (!checked.ok) throw new Error('place file is invalid: ' + checked.errors.slice(0, 3).join('; '));
 	const maxPlayers = Math.max(1, Math.min(Number(info.maxPlayers) || opts.maxPlayers, opts.maxPlayers));
-	const creatorId = Number(info.creatorId) || 0;
 
 	const store = {
 		get: async (key) => (await website.store('get', key)).value ?? null,
@@ -36,6 +35,7 @@ async function main() {
 	const game = new Game(checked.place, { placeId: opts.placeId, store, maxHeapMB: opts.scriptMemoryMB, checkMovement: true });
 	session = new Session(game, {
 		filterChat: async (userId, text) => (await website.filter(userId, text)).text,
+		filterSystem: async (text) => (await website.filter(0, text)).text,
 		onLog: (level, source, text) => log(`script ${level} ${source}: ${text}`),
 		onSuspicious: (userId, reason) => {
 			log(`movement check failed for user ${userId}: ${reason}`);
@@ -53,7 +53,7 @@ async function main() {
 		wss.once('listening', resolve);
 		wss.once('error', reject);
 	});
-	wss.on('connection', (ws, req) => onConnection(ws, req, { maxPlayers, creatorId }));
+	wss.on('connection', (ws) => onConnection(ws, { maxPlayers }));
 	log(`listening on ${opts.gameListen}:${opts.port}`);
 
 	setInterval(() => website.ping().catch((e) => log('ping failed:', e.message)), 30000).unref();
@@ -70,7 +70,7 @@ async function main() {
 	send({ type: 'ready', maxPlayers });
 }
 
-function onConnection(ws, req, { maxPlayers, creatorId }) {
+function onConnection(ws, { maxPlayers }) {
 	const sendJson = (obj) => ws.readyState === ws.OPEN && ws.send(JSON.stringify(obj));
 	let handle = null;
 	let pending = false;
@@ -97,7 +97,7 @@ function onConnection(ws, req, { maxPlayers, creatorId }) {
 			id: user.userId,
 			name: user.username,
 			appearance: user.appearance || null,
-			isCreator: user.userId === creatorId,
+			isCreator: user.isCreator === true,
 		});
 		lastActive = Date.now();
 		log(`${user.username} (${user.userId}) joined; ${session.playerCount} playing`);

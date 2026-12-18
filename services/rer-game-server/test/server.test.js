@@ -12,7 +12,7 @@ const AUTH = 'test-authorization-' + crypto.randomBytes(8).toString('hex');
 function fakeWebsite() {
 	const calls = [];
 	const store = new Map();
-	const tickets = new Map([['good-ticket', { userId: 5, username: 'Tester' }], ['creator-ticket', { userId: 1, username: 'Owner' }]]);
+	const tickets = new Map([['good-ticket', { userId: 5, username: 'Tester' }], ['creator-ticket', { userId: 1, username: 'Owner', isCreator: true }]]);
 	const place = placeLib.defaultPlace();
 	place.scripts.push({ id: 'game', name: 'Game', enabled: true, source: `
 		game.onPlayerJoin(function(p)
@@ -42,6 +42,7 @@ function fakeWebsite() {
 					return reply(200, { ...t, appearance: { head: '#f5cd30' } });
 				}
 				case '/gs/v2/filter':
+					if (b.text.includes('slur')) return reply(200, { text: null, blocked: true });
 					return reply(200, { text: b.text.replace(/badword/g, '#######') });
 				case '/gs/v2/store/increment': {
 					const v = (store.get(b.key) || 0) + b.by;
@@ -131,6 +132,9 @@ test('manager starts a game, players join, chat, scripts and shutdown', async ()
 
 		a.send({ t: 'chat', text: 'this badword here' });
 		assert.equal((await b.next((m) => m.t === 'chat' && m.from === 5)).text, 'this ####### here');
+
+		a.send({ t: 'chat', text: 'a slur' });
+		assert.match((await a.next((m) => m.t === 'chat' && m.system && /not sent/.test(m.text))).text, /breaks the rules/);
 
 		// moving is reflected in snapshots
 		const spawnY = welcome.players.find((p) => p.id === 5).position[1];

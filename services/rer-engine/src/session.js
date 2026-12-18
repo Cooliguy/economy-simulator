@@ -36,7 +36,8 @@ class Session {
 	 * @param {import('./game').Game} game
 	 * @param {object} [opts]
 	 * @param {(userId, text) => Promise<string>} [opts.filterChat] returns the text to show (filtered)
-	 * @param {(userId, reason) => void} [opts.onSuspicious]
+	 * @param {(text) => Promise<string>} [opts.filterSystem] filter for text that scripts show to players
+ * @param {(userId, reason) => void} [opts.onSuspicious]
 	 * @param {(level, source, text) => void} [opts.onLog]
 	 */
 	constructor(game, opts = {}) {
@@ -70,12 +71,19 @@ class Session {
 		g.on('playerSettings', (id, s) => this.sendTo(id, { t: S.PLAYER_SETTINGS, ...s }));
 		g.on('settings', (settings) => this.broadcast({ t: S.SETTINGS, settings }));
 		g.on('stats', (id, stats) => this.broadcast({ t: S.STATS, id, stats }));
-		g.on('chat', (m) => this.broadcast({ t: S.CHAT, system: true, text: m.text }));
-		g.on('message', (id, text, seconds) => {
-			const msg = { t: S.MESSAGE, text, seconds };
-			if (id === null || id === undefined) this.broadcast(msg);
-			else this.sendTo(id, msg);
-		});
+		// text written by a place's scripts goes through the same filter as player chat
+		const systemText = (text, then) => {
+			const f = this.opts.filterSystem ? this.opts.filterSystem(text) : text;
+			Promise.resolve(f).then((shown) => typeof shown === 'string' && shown && then(shown), () => {});
+		};
+		g.on('chat', (m) => systemText(m.text, (text) => this.broadcast({ t: S.CHAT, system: true, text })));
+		g.on('message', (id, text, seconds) =>
+			systemText(text, (shown) => {
+				const msg = { t: S.MESSAGE, text: shown, seconds };
+				if (id === null || id === undefined) this.broadcast(msg);
+				else this.sendTo(id, msg);
+			}),
+		);
 		g.on('kick', (id, reason) => {
 			const h = this.clients.get(id);
 			if (h) this.kick(h, reason);
@@ -198,7 +206,11 @@ class Session {
 				const filter = this.opts.filterChat ? this.opts.filterChat(h.id, text) : Promise.resolve(text);
 				Promise.resolve(filter).then(
 					(shown) => {
-						if (h.closed || typeof shown !== 'string') return;
+						if (h.closed) return;
+						if (typeof shown !== 'string' || !shown) {
+							this._send(h, { t: S.CHAT, system: true, text: 'Your message was not sent because it breaks the rules.' });
+							return;
+						}
 						this.broadcast({ t: S.CHAT, from: h.id, name: h.name, text: shown });
 						this.game.chat(h.id, shown);
 					},

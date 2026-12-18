@@ -85,6 +85,8 @@ public class FrontendProxyMiddleware
         "/gs/shutdown",
         "/gs/players/report",
         "/gs/a",
+        "/gs/v2/",
+        "/rer/",
         "/api/moderation/filtertext",
         // hubs
         "/chat",

@@ -226,6 +226,13 @@ public class AssetsService : ServiceBase, IService
     public async Task<bool> ValidateAssetFile(Stream file, Models.Assets.Type assetType)
     {
         Writer.Info(LogGroup.AssetValidation, "validating asset. type = {0}", assetType);
+        if (assetType == Type.Place)
+        {
+            // Places are RE:R place files (JSON); the engine cannot run anything else.
+            var problem = RerPlace.Check(await RerPlace.ReadAll(file));
+            if (problem != null) Writer.Info(LogGroup.AssetValidation, "place rejected: {0}", problem);
+            return problem == null;
+        }
         try
         {
             var s = new StreamContent(file);
@@ -918,10 +925,8 @@ public class AssetsService : ServiceBase, IService
     public async Task<CreatePlaceResponse> CreatePlace(long creatorId, CreatorType creatorType, long creatorUserId)
     {
         FeatureFlags.FeatureCheck(FeatureFlag.UploadContentEnabled);
-        var basePlateLocation = Configuration.PublicDirectory + "/Baseplate.rbxl";
-        await using var basePlateFile = new FileStream(basePlateLocation, FileMode.Open, FileAccess.Read,
-            FileShare.ReadWrite,
-            default, FileOptions.Asynchronous);
+        // New places start from the RE:R baseplate template (a JSON place file, see RerPlace).
+        await using var basePlateFile = RerPlace.DefaultPlaceStream();
         var place = await CreateAsset("Place", null, creatorUserId, creatorType, creatorId, basePlateFile,
             Type.Place, Genre.All, ModerationStatus.ReviewApproved, DateTime.UtcNow, DateTime.UtcNow);
         return new()

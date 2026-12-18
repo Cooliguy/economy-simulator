@@ -1,0 +1,167 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Dapper;
+using Roblox.Models.Avatar;
+using Roblox.Services.Exceptions;
+using StackExchange.Redis;
+
+namespace Roblox.Services;
+
+public class RerJoinedUser
+{
+    public long userId { get; set; }
+    public string username { get; set; } = string.Empty;
+    public bool isCreator { get; set; }
+    public Dictionary<string, string> appearance { get; set; } = new();
+}
+
+/// <summary>
+/// Website side of the RE:R game engine: place loading for game servers, single-use join tickets, player
+/// appearance and the per-place saved data that scripts use (store.get / store.set / store.increment).
+/// </summary>
+public class RerGameService : ServiceBase, IService
+{
+    public const int MaxValueBytes = 64 * 1024;
+    public const int MaxKeysPerPlace = 100000;
+    public const int StoreCallsPerMinutePerServer = 600;
+
+    /// <summary>The place a running game server was started for.</summary>
+    public async Task<long> GetServerPlaceId(string serverId)
+    {
+        if (!Guid.TryParse(serverId, out _)) throw new RecordNotFoundException();
+        var placeId = await db.QuerySingleOrDefaultAsync<long?>(
+            "SELECT asset_id FROM asset_server WHERE id = :id::uuid", new { id = serverId });
+        if (placeId == null) throw new RecordNotFoundException();
+        return placeId.Value;
+    }
+
+    /// <summary>The raw bytes of a place's newest version.</summary>
+    public async Task<byte[]> GetPlaceContent(long placeId)
+    {
+        using var assets = ServiceProvider.GetOrCreate<AssetsService>(this);
+        var version = await assets.GetLatestAssetVersion(placeId);
+        if (string.IsNullOrEmpty(version.contentUrl)) throw new RecordNotFoundException();
+        await using var stream = await assets.GetAssetContent(version.contentUrl);
+        return await RerPlace.ReadAll(stream);
+    }
+
+    /// <summary>
+    /// Marks a join ticket as used. Returns false if it was used before, so a copied ticket cannot join twice.
+    /// </summary>
+    public async Task<bool> ConsumeTicket(string ticket)
+    {
+        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(ticket)));
+        var redis = Roblox.Cache.DistributedCache.redis.GetDatabase();
+        return await redis.StringSetAsync("rer:join-ticket:" + hash, "1", TimeSpan.FromMinutes(10), When.NotExists);
+    }
+
+    /// <summary>Body colours as "#rrggbb" for each body part.</summary>
+    public async Task<Dictionary<string, string>> GetAppearance(long userId)
+    {
+        var result = new Dictionary<string, string>();
+        try
+        {
+            using var avatar = ServiceProvider.GetOrCreate<AvatarService>(this);
+            var colors = await avatar.GetAvatarColors(userId);
+            var table = AvatarMetadata.GetColors().ToDictionary(c => c.brickColorId, c => c.hexColor.ToLowerInvariant());
+            string Hex(int id) => table.TryGetValue(id, out var hex) ? hex : "#a3a2a5";
+            result["head"] = Hex(colors.headColorId);
+            result["torso"] = Hex(colors.torsoColorId);
+            result["leftArm"] = Hex(colors.leftArmColorId);
+            result["rightArm"] = Hex(colors.rightArmColorId);
+            result["leftLeg"] = Hex(colors.leftLegColorId);
+            result["rightLeg"] = Hex(colors.rightLegColorId);
+        }
+        catch (Exception e)
+        {
+            // No avatar row yet (or a bad colour id): the client draws its default colours.
+            Console.WriteLine("[info] no appearance for user {0}: {1}", userId, e.Message);
+        }
+        return result;
+    }
+
+    public class PlaceListEntry
+    {
+        public long placeId { get; set; }
+        public string name { get; set; } = string.Empty;
+        public DateTime updatedAt { get; set; }
+    }
+
+    /// <summary>Places the user created (newest first), for the builder's "Open" list.</summary>
+    public async Task<IEnumerable<PlaceListEntry>> GetUserPlaces(long userId)
+    {
+        return await db.QueryAsync<PlaceListEntry>(
+            "SELECT id AS placeId, name, updated_at AS updatedAt FROM asset WHERE creator_id = :user_id AND creator_type = :creator_type AND asset_type = :asset_type ORDER BY updated_at DESC LIMIT 200",
+            new { user_id = userId, creator_type = (int)Roblox.Models.Assets.CreatorType.User, asset_type = (int)Roblox.Models.Assets.Type.Place });
+    }
+
+    // ----- saved data -----
+
+    public static void ValidateKey(string? key)
+    {
+        if (string.IsNullOrEmpty(key) || key.Length > 100 || key.Any(c => !(char.IsLetterOrDigit(c) || c is ' ' or '_' or '.' or ':' or '-')))
+            throw new ArgumentException("store keys are 1-100 letters, digits, spaces, _ . : or -");
+    }
+
+    /// <summary>Counts a saved data call for this server; throws when a server makes too many.</summary>
+    public async Task CheckStoreRate(string serverId)
+    {
+        var redis = Roblox.Cache.DistributedCache.redis.GetDatabase();
+        var key = "rer:store-rate:" + serverId + ":" + DateTime.UtcNow.ToString("yyyyMMddHHmm");
+        var count = await redis.StringIncrementAsync(key);
+        if (count == 1) await redis.KeyExpireAsync(key, TimeSpan.FromMinutes(2));
+        if (count > StoreCallsPerMinutePerServer)
+            throw new ArgumentException("too many saved data calls this minute (limit " + StoreCallsPerMinutePerServer + ")");
+    }
+
+    /// <summary>The stored JSON text, or null.</summary>
+    public async Task<string?> StoreGet(long placeId, string key)
+    {
+        ValidateKey(key);
+        return await db.QuerySingleOrDefaultAsync<string?>(
+            "SELECT value FROM rer_place_data WHERE place_id = :place_id AND key = :key", new { place_id = placeId, key });
+    }
+
+    public async Task StoreSet(long placeId, string key, string json)
+    {
+        ValidateKey(key);
+        if (Encoding.UTF8.GetByteCount(json) > MaxValueBytes) throw new ArgumentException("store value is too large (limit 64 KB)");
+        using (JsonDocument.Parse(json)) { } // must be JSON
+        var exists = await db.QuerySingleOrDefaultAsync<int?>(
+            "SELECT 1 FROM rer_place_data WHERE place_id = :place_id AND key = :key", new { place_id = placeId, key });
+        if (exists == null)
+        {
+            var count = await db.QuerySingleAsync<long>("SELECT count(*) FROM rer_place_data WHERE place_id = :place_id", new { place_id = placeId });
+            if (count >= MaxKeysPerPlace) throw new ArgumentException("this place has too many saved keys (limit " + MaxKeysPerPlace + ")");
+        }
+        await db.ExecuteAsync(
+            "INSERT INTO rer_place_data (place_id, key, value, updated_at) VALUES (:place_id, :key, :value, now()) " +
+            "ON CONFLICT (place_id, key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()",
+            new { place_id = placeId, key, value = json });
+    }
+
+    /// <summary>Adds to a number atomically (a missing or non-number value counts as 0). Returns the new number.</summary>
+    public async Task<double> StoreIncrement(long placeId, string key, double by)
+    {
+        ValidateKey(key);
+        if (double.IsNaN(by) || double.IsInfinity(by)) throw new ArgumentException("increment must be a finite number");
+        return await InTransaction(async _ =>
+        {
+            var current = await db.QuerySingleOrDefaultAsync<string?>(
+                "SELECT value FROM rer_place_data WHERE place_id = :place_id AND key = :key FOR UPDATE", new { place_id = placeId, key });
+            double value = 0;
+            if (current != null)
+            {
+                using var doc = JsonDocument.Parse(current);
+                if (doc.RootElement.ValueKind == JsonValueKind.Number) value = doc.RootElement.GetDouble();
+            }
+            value += by;
+            await StoreSet(placeId, key, JsonSerializer.Serialize(value));
+            return value;
+        });
+    }
+
+    public bool IsThreadSafe() => false;
+    public bool IsReusable() => false;
+}

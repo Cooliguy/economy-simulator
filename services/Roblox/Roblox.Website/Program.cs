@@ -81,6 +81,10 @@ Roblox.Configuration.HCaptchaPublicKey = configuration.GetSection("HCaptcha:Publ
 Roblox.Configuration.HCaptchaPrivateKey = configuration.GetSection("HCaptcha:Private").Value;
 Roblox.Configuration.GameServerAuthorization = RequireSecret("GameServerAuthorization");
 Roblox.Configuration.BotAuthorization = configuration.GetSection("BotAuthorization").Value;
+// RE:R game app: optional download link for the Play button, and ws/wss for game connections
+Roblox.Configuration.RerClientDownloadUrl = configuration.GetSection("Rer:ClientDownloadUrl").Value ?? string.Empty;
+var rerScheme = configuration.GetSection("Rer:GameSocketScheme").Value;
+if (rerScheme is "ws" or "wss") Roblox.Configuration.RerGameSocketScheme = rerScheme;
 IConfiguration gameServerConfig = new ConfigurationBuilder().AddJsonFile("game-servers.json").Build();
 Roblox.Configuration.GameServerIpAddresses = gameServerConfig.GetSection("GameServers").Get<IEnumerable<GameServerConfigEntry>>();
 Roblox.Configuration.RccAuthorization = RequireSecret("RccAuthorization");

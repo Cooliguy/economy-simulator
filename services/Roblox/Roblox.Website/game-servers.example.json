@@ -1,5 +1,5 @@
 {
   "GameServers": [
-    { "ip": "http://127.0.0.1:3189", "domain": "127.0.0.1", "maxServerCount": 4 }
+    { "ip": "127.0.0.1:3189", "domain": "127.0.0.1", "maxServerCount": 10 }
   ]
 }

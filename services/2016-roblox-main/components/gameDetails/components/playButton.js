@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { createUseStyles } from "react-jss";
-import getFlag from "../../../lib/getFlag";
 import { launchGame } from "../../../services/games";
 import AuthenticationStore from "../../../stores/authentication";
 import useButtonStyles from "../../../styles/buttonStyles";
@@ -28,31 +27,30 @@ const PlayButton = props => {
   const auth = AuthenticationStore.useContainer();
   const s = useStyles();
   const buttonStyles = useButtonStyles();
+  const [launched, setLaunched] = useState(null);
   const onClick = e => {
-    if (getFlag('launchUsingEsURI', false)) {
-      e && e.preventDefault && e.preventDefault();
-      if (!auth.isAuthenticated) {
-        window.location.href = '/Login';
-        return
-      }
-      launchGame({
-        placeId: props.placeId,
-      }).catch(e => {
-        // todo: modal
-        setError(e.message);
-      });
-    }else if (getFlag('launchUsingEsWeb', false)) {
-      window.location.href = '/RobloxApp/Play?placeId=' + props.placeId;
-    }else{
-      // No launcher configured. Place ids here don't match roblox.com, so never send players off-site.
-      alert('Joining games needs the Retro Economy: Redux client. Ask a staff member how to install it.');
+    e && e.preventDefault && e.preventDefault();
+    if (!auth.isAuthenticated) {
+      window.location.href = '/Login';
+      return
     }
+    setError(null);
+    launchGame({
+      placeId: props.placeId,
+    }).then(result => {
+      setLaunched(result);
+    }).catch(e => {
+      setError(e.message);
+    });
   }
 
   return <div className='row'>
     <div className={'col-12 mx-auto ' + s.buttonWrapper}>
       {error && <p className='text-danger mb-1 mt-1'>{error}</p>}
       <ActionButton label='Play' className={s.button + ' ' + buttonStyles.buyButton} onClick={onClick}></ActionButton>
+      {launched && <p className='mb-1 mt-1' style={{ fontSize: '12px' }}>
+        Opening the RE:R app... Nothing happened? {launched.downloadUrl ? <a href={launched.downloadUrl}>Download the app</a> : 'Ask a staff member for the app installer'}, then press Play again.
+      </p>}
     </div>
   </div>
 }

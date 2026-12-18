@@ -29,7 +29,7 @@
  *   services/Roblox/Roblox.Website/appsettings.json website config + secrets
  *   services/Roblox/Roblox.Website/game-servers.json
  *   services/api/config.json                        database settings for migrations
- *   services/game-server/config.json                game server config (shares a secret with the website)
+ *   services/rer-game-server/config.json            game server config (shares a secret with the website)
  *   services/2016-roblox-main/config.json           frontend config
  * plus the storage/ and logs/ folders.
  */
@@ -49,7 +49,8 @@ const DIR = {
 	frontend: path.join(ROOT, 'services', '2016-roblox-main'),
 	admin: path.join(ROOT, 'services', 'admin'),
 	api: path.join(ROOT, 'services', 'api'),
-	gameServer: path.join(ROOT, 'services', 'game-server'),
+	engine: path.join(ROOT, 'services', 'rer-engine'),
+	gameServer: path.join(ROOT, 'services', 'rer-game-server'),
 	avs: path.join(ROOT, 'services', 'AssetValidationServiceV2'),
 	storage: path.join(ROOT, 'storage'),
 	logs: path.join(ROOT, 'logs'),
@@ -62,7 +63,6 @@ const FILE = {
 	gameServersExample: path.join(DIR.website, 'game-servers.example.json'),
 	knex: path.join(DIR.api, 'config.json'),
 	gameServerConfig: path.join(DIR.gameServer, 'config.json'),
-	gameServerExample: path.join(DIR.gameServer, 'config.example.json'),
 	frontendConfig: path.join(DIR.frontend, 'config.json'),
 	avsBinary: path.join(DIR.avs, isWin ? 'avs.exe' : 'avs'),
 };
@@ -199,8 +199,12 @@ const LAUNCHER_DEFAULTS = {
 	// 0.0.0.0 = reachable from other machines. Use 127.0.0.1 when a reverse proxy (nginx, Caddy, Cloudflare Tunnel)
 	// on this machine forwards traffic to the site.
 	listen: '0.0.0.0',
-	services: { frontend: true, assetValidation: true, gameServer: false },
+	services: { frontend: true, assetValidation: true, gameServer: true },
+	// host name or IP players' game apps connect to (game ports 53640-53649 must be reachable there)
+	gameHost: '',
 };
+// The website hands out these ports to running games (GameServerService.GetPreferredPortForGameServer).
+const GAME_PORTS = '53640-53649';
 function loadLauncher() {
 	return fillMissing(exists(FILE.launcher) ? readJson(FILE.launcher) : {}, JSON.parse(JSON.stringify(LAUNCHER_DEFAULTS)));
 }
@@ -249,7 +253,7 @@ async function ensureDatabase() {
 // ---------------------------------------------------------------------------------------------------------
 // Checks
 // ---------------------------------------------------------------------------------------------------------
-function checkTools({ needGo, needDocker }) {
+function checkTools({ needGo }) {
 	step('Checking installed tools');
 	let good = true;
 	const nodeMajor = Number(process.versions.node.split('.')[0]);
@@ -275,10 +279,6 @@ function checkTools({ needGo, needDocker }) {
 	if (which('git')) ok('git');
 	else warn('git not found - "node app.js update" needs it');
 
-	if (needDocker) {
-		if (which('docker')) ok('Docker (used by the game server to run game instances)');
-		else warn('Docker not found - the game server starts game instances in Docker on Linux. Games will not launch without it.');
-	}
 	if (!good) throw new UserError('Install the missing tools above, then run "node app.js setup" again.');
 	return { hasGo: !!go };
 }
@@ -351,6 +351,10 @@ async function writeConfigs({ interactive, hasGo }) {
 
 		const runGames = await ask(rl, 'Run the game server on this machine? (y/n)', launcher.services.gameServer ? 'y' : 'n');
 		launcher.services.gameServer = /^y/i.test(runGames);
+		if (launcher.services.gameServer) {
+			const fallbackHost = new URL(publicUrl).hostname;
+			launcher.gameHost = await ask(rl, `Address players' game apps connect to for games (domain or IP of this machine, no port; ports ${GAME_PORTS} must be open)`, process.env.RER_GAME_HOST || launcher.gameHost || fallbackHost);
+		}
 		launcher.services.assetValidation = hasGo || exists(FILE.avsBinary);
 	} finally {
 		if (rl) rl.close();
@@ -408,10 +412,17 @@ async function writeConfigs({ interactive, hasGo }) {
 	writeJson(FILE.appsettings, settings);
 	ok(`${isNew ? 'created' : 'updated'} appsettings.json` + (filled.length ? ` (new secrets: ${filled.join(', ')})` : ''));
 
-	if (!exists(FILE.gameServers)) {
-		fs.copyFileSync(FILE.gameServersExample, FILE.gameServers);
-		ok('created game-servers.json');
-	}
+	// game-servers.json: which game servers the website uses. With one game server on this machine (the usual
+	// setup) it is rewritten from the answers above; a file listing other machines is left alone.
+	if (!launcher.gameHost) launcher.gameHost = new URL(settings.BaseUrl).hostname;
+	let gameServers = exists(FILE.gameServers) ? readJson(FILE.gameServers) : { GameServers: [] };
+	const entries = Array.isArray(gameServers.GameServers) ? gameServers.GameServers : [];
+	const onlyLocal = entries.length === 0 || (entries.length === 1 && /^(https?:\/\/)?(127\.0\.0\.1|localhost):3189\/?$/.test(String(entries[0].ip)));
+	if (onlyLocal) {
+		gameServers = { GameServers: [{ ip: '127.0.0.1:3189', domain: launcher.gameHost, maxServerCount: 10 }] };
+		writeJson(FILE.gameServers, gameServers);
+		ok(`wrote game-servers.json (players connect to ${launcher.gameHost}:${GAME_PORTS})`);
+	} else ok('kept game-servers.json (it lists more than this machine)');
 
 	// Migrations (knex) read services/api/config.json - always derived from appsettings so they never disagree.
 	const pg = parsePg(settings.Postgres);
@@ -419,13 +430,12 @@ async function writeConfigs({ interactive, hasGo }) {
 	ok('wrote services/api/config.json');
 
 	// Game server config: its "authorization" must equal GameServerAuthorization.
-	const gs = exists(FILE.gameServerConfig) ? readJson(FILE.gameServerConfig) : readJson(FILE.gameServerExample);
-	fillMissing(gs, readJson(FILE.gameServerExample));
+	const gs = exists(FILE.gameServerConfig) ? readJson(FILE.gameServerConfig) : {};
+	fillMissing(gs, { listen: '127.0.0.1', port: 3189, gameListen: '0.0.0.0', maxGames: 10, maxPlayers: 30 });
 	gs.authorization = settings.GameServerAuthorization;
-	gs.websiteBotAuth = settings.BotAuthorization;
-	gs.baseUrl = `http://127.0.0.1:${launcher.websitePort}`;
+	gs.website = `http://127.0.0.1:${launcher.websitePort}`;
 	writeJson(FILE.gameServerConfig, gs);
-	ok('wrote services/game-server/config.json (secrets match the website)');
+	ok('wrote services/rer-game-server/config.json (secret matches the website)');
 
 	writeJson(FILE.launcher, launcher);
 	ok('wrote app.config.json');
@@ -460,7 +470,7 @@ async function npmInstall(dir) {
 async function installAll(launcher) {
 	step('Installing packages (this can take a few minutes)');
 	const dirs = [DIR.api, DIR.frontend, DIR.admin];
-	if (launcher.services.gameServer) dirs.push(DIR.gameServer);
+	if (launcher.services.gameServer) dirs.push(DIR.engine, DIR.gameServer);
 	for (const dir of dirs) await npmInstall(dir);
 }
 
@@ -480,11 +490,6 @@ async function buildAll(launcher) {
 
 	step('Building the admin panel');
 	await run(process.execPath, [path.join('node_modules', 'webpack', 'bin', 'webpack.js')], { cwd: DIR.admin, env: { NODE_ENV: 'production' } });
-
-	if (launcher.services.gameServer) {
-		step('Building the game server');
-		await run(process.execPath, [path.join('node_modules', 'typescript', 'bin', 'tsc'), '--build', 'tsconfig.json'], { cwd: DIR.gameServer });
-	}
 
 	const go = which('go');
 	if (go) {
@@ -611,11 +616,11 @@ async function start(flags) {
 		}
 	}
 	if (want.gameServer) {
-		if (!exists(path.join(DIR.gameServer, 'dist', 'index.js'))) warn('Game server is not built - run "node app.js build". Skipping it.');
+		if (!exists(path.join(DIR.engine, 'node_modules', 'fengari')) || !exists(path.join(DIR.gameServer, 'node_modules', 'ws'))) warn('Game server packages are missing - run "node app.js setup". Skipping it.');
 		else services.push(new Service({
 			name: 'games', color: c.green,
-			cmd: process.execPath, args: [path.join('dist', 'index.js')], cwd: DIR.gameServer,
-			env: { NODE_ENV: 'production', ENV_FILE: 'production' },
+			cmd: process.execPath, args: [path.join('src', 'manager.js')], cwd: DIR.gameServer,
+			env: { NODE_ENV: 'production' },
 		}));
 	}
 
@@ -666,7 +671,6 @@ async function status() {
 		['Frontend', '127.0.0.1', FRONTEND_PORT, launcher.services.frontend],
 		['Uploads (AVS)', avs.host, avs.port, launcher.services.assetValidation],
 		['Game server', '127.0.0.1', gs.port || 3189, launcher.services.gameServer],
-		['Render socket', '127.0.0.1', gs.thumbnailWebsocketPort || 3040, launcher.services.gameServer],
 	];
 	step('Status');
 	for (const [name, host, port, enabled] of rows) {
@@ -676,6 +680,7 @@ async function status() {
 	}
 	say(`\n  Public URL: ${settings.BaseUrl}`);
 	say(`  Owner user id: ${Number(settings.OwnerUserId || 0) || c.yellow('not set (node app.js owner-invite)')}`);
+	if (launcher.services.gameServer) say(`  Players' game apps connect to: ${launcher.gameHost || '(not set)'} ports ${GAME_PORTS}`);
 }
 
 async function ownerInvite() {
@@ -715,8 +720,7 @@ async function update() {
 
 async function setup(flags) {
 	say(c.bold('Retro Economy: Redux - host setup'));
-	const prior = loadLauncher();
-	const { hasGo } = checkTools({ needGo: true, needDocker: prior.services.gameServer });
+	const { hasGo } = checkTools({ needGo: true });
 	const interactive = !flags.has('--yes') && process.stdin.isTTY;
 	const { settings, launcher } = await writeConfigs({ interactive, hasGo });
 
@@ -733,6 +737,7 @@ async function setup(flags) {
 	say(`  Start the site:        ${c.bold('node app.js start')}`);
 	say(`  Create the owner:      ${c.bold('node app.js owner-invite')}   (while the site is running)`);
 	say(`  Check what's running:  ${c.bold('node app.js status')}`);
+	if (launcher.services.gameServer) say(c.yellow(`\n  Games: players connect to ${launcher.gameHost} on TCP ports ${GAME_PORTS}. Open those ports in the firewall / router.`));
 	if (launcher.listen === '0.0.0.0') say(c.yellow(`\n  The site will listen on all network interfaces (port ${launcher.websitePort}). Use HTTPS in front of it (Cloudflare, Caddy or nginx) before sharing it publicly.`));
 	say(c.gray('\n  Never share or commit appsettings.json, app.config.json or the config.json files: they contain secrets.'));
 }

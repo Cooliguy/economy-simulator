@@ -29,6 +29,19 @@ public class GameServerService : ServiceBase
         jwtKey = newJwtKey;
     }
 
+    /// <summary>
+    /// game-servers.json "ip" entries may be "127.0.0.1:3189" or "http://127.0.0.1:3189": returns { host, port }.
+    /// </summary>
+    public static string[] SplitHostPort(string entry)
+    {
+        var s = entry.Trim();
+        var scheme = s.IndexOf("://", StringComparison.Ordinal);
+        if (scheme >= 0) s = s[(scheme + 3)..];
+        s = s.TrimEnd('/');
+        var colon = s.LastIndexOf(':');
+        return colon < 0 ? new[] { s, "80" } : new[] { s[..colon], s[(colon + 1)..] };
+    }
+
     private string HashIpAddress(string hashedIpAddress)
     {
         return hasher.Hash(hashedIpAddress);
@@ -311,7 +324,7 @@ public class GameServerService : ServiceBase
         {
             await OnPlayerLeave(futureOrphan.userId, (long)data.asset_id, serverId);
         }
-        var split = ((string) data.server_connection).Split(":");
+        var split = SplitHostPort((string) data.server_connection);
         await PostToGameServer<GameServerEmptyResponse>(split[0], split[1], "shutdown", new List<dynamic> { serverId });
     }
 
@@ -408,7 +421,7 @@ public class GameServerService : ServiceBase
         var getServerDataTasks = new List<Task<GameServerInfoResponse?>>();
         foreach (var entry in Configuration.GameServerIpAddresses)
         {
-            var data = entry.ip.Split(":");
+            var data = SplitHostPort(entry.ip);
             var ip = data[0];
             var port = data[1];
             getServerDataTasks.Add(GetGameServerInfo(ip, port));
@@ -462,7 +475,7 @@ public class GameServerService : ServiceBase
                     serversToDelete.updatedAt <= DateTime.UtcNow.Subtract(TimeSpan.FromMinutes(5)))
                 {
                     Writer.Info(LogGroup.GameServerJoin, "closing server with id={0} due to it being last updated over 5 minutes ago or not existing. updatedAt={1}", runningPlace.id, serversToDelete?.updatedAt);
-                    var ipPort = entry.ip.Split(":");
+                    var ipPort = SplitHostPort(entry.ip);
                     Roblox.Metrics.GameMetrics.ReportServerShutdownWithoutDatabaseEntry(entry.ip,
                         runningPlace.placeId);
                     // Either server doesn't exist, or the server wasn't deleted when it should have been. release it.
@@ -498,7 +511,7 @@ public class GameServerService : ServiceBase
         Writer.Info(LogGroup.GameServerJoin, "Least loaded server is {0} with {1} games running", serverData[0].Item2.ip, serverData[0].Item1!.data.Count());
         foreach (var (serverInfo, entry) in serverData)
         {
-            var data = entry.ip.Split(":");
+            var data = SplitHostPort(entry.ip);
             var ip = data[0];
             var port = data[1];
             var runningCount = serverInfo!.data.Count();
@@ -569,7 +582,7 @@ public class GameServerService : ServiceBase
 
         foreach (var entry in Configuration.GameServerIpAddresses)
         {
-            var data = entry.ip.Split(":");
+            var data = SplitHostPort(entry.ip);
             var ip = data[0];
             var port = data[1];
             try

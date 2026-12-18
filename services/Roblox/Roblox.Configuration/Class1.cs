@@ -74,6 +74,12 @@ public static class Configuration
     public static string HCaptchaPrivateKey { get; set; }
     public static IEnumerable<GameServerConfigEntry> GameServerIpAddresses { get; set; }
     public static string GameServerAuthorization { get; set; }
+    /// <summary>Where players download the RE:R game app (shown when the Play button finds no app). Optional.</summary>
+    public static string RerClientDownloadUrl { get; set; } = string.Empty;
+    /// <summary>"ws" or "wss": how the game app connects to game servers. Use wss when game ports sit behind TLS.</summary>
+    public static string RerGameSocketScheme { get; set; } = "ws";
+    /// <summary>The link scheme the game app registers with Windows, e.g. rbxrer://join/?placeId=...</summary>
+    public static string RerAppProtocol { get; set; } = "rbxrer";
     public static string RobloxAppPrefix { get; set; } = "rbxrer:";
     public static string AssetValidationServiceUrl { get; set; }
     public static string AssetValidationServiceAuthorization { get; set; }

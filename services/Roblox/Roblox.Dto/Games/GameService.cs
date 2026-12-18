@@ -72,8 +72,9 @@ public class GameServerPort
 #endif
         // URL format is like "gs1-1.example.com"
         var matched = idConversionRegex.Match(originalBaseUrl);
+        // Plain host names (one machine hosting every game port, the usual setup) join as host:port.
         if (!matched.Success || matched.Groups.Count < 2)
-            throw new ArgumentException("Invalid baseUrl: " + originalBaseUrl);
+            return originalBaseUrl + ":" + port;
         var serverId = matched.Groups[1].Value;
         Console.WriteLine("Captured id = {0}",serverId);
         return "gs" + serverId + "-" + id + "." + Roblox.Configuration.GameServerDomain;
