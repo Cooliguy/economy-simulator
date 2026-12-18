@@ -603,13 +603,25 @@ public class AssetsService : ServiceBase, IService
         await InsertOrReplaceThumbnail(assetId, latestVersion.assetVersionId, key, ModerationStatus.ReviewApproved);
     }
 
+    /// <summary>A picture of an RE:R place drawn by RerRenderer, or null for other (old Roblox) place files.</summary>
+    private async Task<Stream?> RenderPlacePicture(long placeId, int width, int height)
+    {
+        using var rer = ServiceProvider.GetOrCreate<RerGameService>();
+        var content = await rer.GetPlaceContent(placeId);
+        if (RerPlace.Check(content) != null) return null;
+        var png = await Task.Run(() => RerRenderer.RenderPlace(content, width, height));
+        return png == null ? null : new MemoryStream(png);
+    }
+
     private async Task CreateGameThumbnail(long assetId, CancellationToken? cancellationToken = null)
     {
         var latestVersion = await GetLatestAssetVersion(assetId);
-        var response = await Rendering.CommandHandler.RequestAssetGame(assetId, 640, 360, cancellationToken);
+        // RE:R places are drawn here from their own parts (no uploaded pictures), so they need no review.
+        var drawn = await RenderPlacePicture(assetId, 640, 360);
+        var response = drawn ?? await Rendering.CommandHandler.RequestAssetGame(assetId, 640, 360, cancellationToken);
         var key = await UploadAssetContent(response, Configuration.ThumbnailsDirectory, "png");
         await InsertOrReplaceThumbnail(assetId, latestVersion.assetVersionId, key,
-            ModerationStatus.AwaitingApproval);
+            drawn != null ? ModerationStatus.ReviewApproved : ModerationStatus.AwaitingApproval);
     }
 
     /// <summary>
@@ -652,15 +664,18 @@ public class AssetsService : ServiceBase, IService
 
     private async Task CreateGameIcon(long assetId, Stream? thumbnailToUse = null, CancellationToken? cancellationToken = null)
     {
+        var drawn = false;
         if (thumbnailToUse == null)
         {
             Writer.Info(LogGroup.GameIconRender, "start game icon render. placeId={0}", assetId);
-            thumbnailToUse = await Rendering.CommandHandler.RequestAssetGame(assetId, 420, 420, cancellationToken);
+            thumbnailToUse = await RenderPlacePicture(assetId, 420, 420);
+            drawn = thumbnailToUse != null;
+            thumbnailToUse ??= await Rendering.CommandHandler.RequestAssetGame(assetId, 420, 420, cancellationToken);
             Writer.Info(LogGroup.GameIconRender, "game icon render over. placeId={0}", assetId);
         }
 
         var key = await UploadAssetContent(thumbnailToUse, Configuration.ThumbnailsDirectory, "png");
-        await InsertOrReplaceIcon(assetId, key, ModerationStatus.AwaitingApproval);
+        await InsertOrReplaceIcon(assetId, key, drawn ? ModerationStatus.ReviewApproved : ModerationStatus.AwaitingApproval);
     }
 
     private async Task CreateTeeShirtThumbnail(long assetId, CancellationToken? cancellationToken = null)

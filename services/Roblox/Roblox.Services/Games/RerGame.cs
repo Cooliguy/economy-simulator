@@ -136,6 +136,71 @@ public class RerGameService : ServiceBase, IService
         return result;
     }
 
+    /// <summary>
+    /// Draw the avatars that have no picture yet (for example those saved while the old Roblox renderer, which this
+    /// site does not run, was still used). A few at a time; returns how many were drawn.
+    /// </summary>
+    public async Task<int> RedrawMissingAvatars(int limit = 25)
+    {
+        var users = (await db.QueryAsync<long>(
+            "SELECT user_id FROM user_avatar WHERE thumbnail_url IS NULL OR headshot_thumbnail_url IS NULL ORDER BY user_id LIMIT :limit",
+            new { limit })).ToList();
+        var done = 0;
+        foreach (var userId in users)
+        {
+            try
+            {
+                using var avatar = ServiceProvider.GetOrCreate<AvatarService>();
+                await avatar.RedrawAvatar(userId, null, null, null, false, true);
+                done++;
+            }
+            catch (Exception e)
+            {
+                Console.WriteLine("[warning] could not draw the avatar of user {0}: {1}", userId, e.Message);
+            }
+        }
+        return done;
+    }
+
+    /// <summary>Draw a user's avatar as it is now: the full-body picture and the headshot (PNG bytes).</summary>
+    public async Task<(byte[] thumbnail, byte[] headshot)> RenderAvatar(long userId)
+    {
+        var appearance = await GetAppearance(userId);
+        var look = new RerRenderer.AvatarLook();
+        foreach (var key in new[] { "head", "torso", "leftArm", "rightArm", "leftLeg", "rightLeg" })
+            if (appearance.TryGetValue(key, out var hex)) look.colors[key] = hex;
+        var pictures = new List<SixLabors.ImageSharp.Image>();
+        try
+        {
+            async Task<SixLabors.ImageSharp.Image<SixLabors.ImageSharp.PixelFormats.Rgba32>?> Load(string key)
+            {
+                if (!appearance.TryGetValue(key, out var idText) || !long.TryParse(idText, out var id)) return null;
+                var texture = await GetApprovedTexture(id);
+                if (texture == null) return null;
+                try
+                {
+                    var image = SixLabors.ImageSharp.Image.Load<SixLabors.ImageSharp.PixelFormats.Rgba32>(texture.Value.data);
+                    pictures.Add(image);
+                    return image;
+                }
+                catch (Exception e)
+                {
+                    Console.WriteLine("[info] could not read picture {0} for user {1}: {2}", id, userId, e.Message);
+                    return null;
+                }
+            }
+            look.face = await Load("face");
+            look.shirt = await Load("shirt");
+            look.pants = await Load("pants");
+            look.tshirt = await Load("tshirt");
+            return await Task.Run(() => RerRenderer.RenderAvatar(look));
+        }
+        finally
+        {
+            foreach (var p in pictures) p.Dispose();
+        }
+    }
+
     public const int MaxTextureBytes = 4 * 1024 * 1024;
 
     /// <summary>

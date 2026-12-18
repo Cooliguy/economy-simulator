@@ -223,6 +223,7 @@ Task.Run(async () =>
         {
             using var rer = Roblox.Services.ServiceProvider.GetOrCreate<RerGameService>();
             await rer.EnsureMainPlace();
+            while (await rer.RedrawMissingAvatars() == 25) { } // draw all avatars that have no picture yet
         }
         catch (Exception e)
         {
