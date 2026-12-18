@@ -67,6 +67,7 @@ public class ItemConfigurationV1 : ControllerBase
         Type.Shirt,
         Type.Pants,
         Type.TeeShirt,
+        Type.Face,
         Type.GamePass,
         Type.Hat,
         Type.HairAccessory,

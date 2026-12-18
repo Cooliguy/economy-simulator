@@ -149,12 +149,13 @@ class Game extends EventEmitter {
 	// ------------------------------------------------------------ players
 
 	addPlayer({ id, name, appearance }) {
+		appearance = cleanAppearance(appearance);
 		const s = this.place.settings;
 		const position = placeLib.pickSpawn(this.snapshotPlace());
 		const p = {
 			id,
 			name,
-			appearance: appearance || null,
+			appearance,
 			position,
 			yaw: 0,
 			state: 'idle',
@@ -321,4 +322,21 @@ class Game extends EventEmitter {
 	}
 }
 
-module.exports = { Game, MemoryStore, RESPAWN_SECONDS };
+/**
+ * What a player looks like, as sent to every other player: body colours (#rrggbb) and the picture ids of the
+ * face, shirt, pants and t-shirt they wear. Anything else is dropped, so a bad value never reaches other players.
+ */
+const COLOR_KEYS = ['head', 'torso', 'leftArm', 'rightArm', 'leftLeg', 'rightLeg'];
+const PICTURE_KEYS = ['face', 'shirt', 'pants', 'tshirt'];
+function cleanAppearance(a) {
+	if (!a || typeof a !== 'object') return null;
+	const out = {};
+	for (const k of COLOR_KEYS) if (typeof a[k] === 'string' && /^#[0-9a-fA-F]{6}$/.test(a[k])) out[k] = a[k].toLowerCase();
+	for (const k of PICTURE_KEYS) {
+		const v = typeof a[k] === 'number' ? String(a[k]) : a[k];
+		if (typeof v === 'string' && /^[1-9][0-9]{0,17}$/.test(v)) out[k] = v;
+	}
+	return Object.keys(out).length ? out : null;
+}
+
+module.exports = { Game, MemoryStore, RESPAWN_SECONDS, cleanAppearance };

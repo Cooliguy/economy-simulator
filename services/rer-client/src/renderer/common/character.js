@@ -1,7 +1,8 @@
 // The RE:R character: the classic blocky figure (box torso, arms and legs, a rounded head with a smiley face).
 // The shapes come from assets/models/r6_rigged.fbx, turned into character-mesh.json by tools/convert-character.mjs.
 // About 5 studs tall (the collision box is 2 x 5 x 2, feet at the object's origin), facing -Z.
-// Body colours come from the player's avatar on the website.
+// Body colours come from the player's avatar on the website, and so do the face, shirt, pants and t-shirt
+// pictures they wear (585 x 559 clothing template; faces go on the front of the head).
 import * as THREE from 'three';
 import MODEL from './character-mesh.json';
 
@@ -62,39 +63,173 @@ function geometry(part, style = 'rounded') {
 	return (geometries[part] = g);
 }
 
-/** The face texture for the head: white (the material colour tints it) with a smiley drawn on the front. */
-let faceTexture = null;
-function face() {
-	if (faceTexture) return faceTexture;
+/** Draws on a head texture in head units (x across, y up, the head's middle at y 0.5). */
+function headCanvas(draw) {
 	const size = 512;
 	const canvas = document.createElement('canvas');
 	canvas.width = canvas.height = size;
 	const g = canvas.getContext('2d');
-	g.fillStyle = '#ffffff';
+	g.fillStyle = '#ffffff'; // white: the material colour (skin) tints it
 	g.fillRect(0, 0, size, size);
-	// Draw in head units (x across, y up, the head's middle at y 0.5) using the model's map from head to texture.
-	const { u, v } = MODEL.parts.head.faceMap;
+	const { u, v } = MODEL.parts.head.faceMap; // the model's map from the head's front to its texture
 	g.setTransform(u[0] * size, 0, 0, -v[0] * size, u[1] * size, (1 - v[1]) * size);
-	// The classic smiley: two tall, narrow eyes and a wide curved smile.
-	g.fillStyle = '#111111';
-	for (const x of [-0.11, 0.11]) {
+	draw(g);
+	const tex = new THREE.CanvasTexture(canvas);
+	tex.colorSpace = THREE.SRGBColorSpace;
+	tex.anisotropy = 4;
+	return tex;
+}
+
+/** The default face texture, shared by everyone without an uploaded face. */
+let faceTexture = null;
+function face() {
+	if (faceTexture) return faceTexture;
+	faceTexture = headCanvas((g) => {
+		// The classic smiley: two tall, narrow eyes and a wide curved smile.
+		g.fillStyle = '#111111';
+		for (const x of [-0.11, 0.11]) {
+			g.beginPath();
+			g.ellipse(x, 0.66, 0.034, 0.075, 0, 0, Math.PI * 2);
+			g.fill();
+		}
+		g.strokeStyle = '#111111';
+		g.lineWidth = 0.055;
+		g.lineCap = 'round';
+		g.lineJoin = 'round';
 		g.beginPath();
-		g.ellipse(x, 0.66, 0.034, 0.075, 0, 0, Math.PI * 2);
-		g.fill();
-	}
-	g.strokeStyle = '#111111';
-	g.lineWidth = 0.055;
-	g.lineCap = 'round';
-	g.lineJoin = 'round';
-	g.beginPath();
-	g.moveTo(-0.19, 0.44);
-	g.quadraticCurveTo(0, 0.1, 0.19, 0.44);
-	g.stroke();
-	faceTexture = new THREE.CanvasTexture(canvas);
-	faceTexture.colorSpace = THREE.SRGBColorSpace;
-	faceTexture.anisotropy = 4;
+		g.moveTo(-0.19, 0.44);
+		g.quadraticCurveTo(0, 0.1, 0.19, 0.44);
+		g.stroke();
+	});
 	return faceTexture;
 }
+
+/** A head texture with an uploaded face picture covering the front of the head. */
+function faceFromPicture(image) {
+	return headCanvas((g) => {
+		// The front spans x -0.6..0.6 and y -0.1..1.1. Seen from the front, +x is on the viewer's left.
+		g.translate(0.6, 1.1);
+		g.scale(-1.2 / image.width, -1.2 / image.height);
+		g.imageSmoothingQuality = 'high';
+		g.drawImage(image, 0, 0);
+	});
+}
+
+// ----- clothing: the 585 x 559 template -----
+// Each body part's faces map to panels of the template. Sides are named by their outward direction in the
+// character's space (it faces -Z, so -Z is the front and +X is the character's right).
+const TEMPLATE_W = 585;
+const TEMPLATE_H = 559;
+const TORSO_PANELS = {
+	'+y': [231, 8, 128, 64], '-y': [231, 204, 128, 64],
+	'-z': [231, 74, 128, 128], '+z': [427, 74, 128, 128],
+	'+x': [165, 74, 64, 128], '-x': [361, 74, 64, 128],
+};
+const RIGHT_LIMB_PANELS = { // the right arm (shirts) and right leg (pants), at +X
+	'+y': [217, 289, 64, 64], '-y': [217, 485, 64, 64],
+	'-z': [217, 355, 64, 128], '+z': [85, 355, 64, 128],
+	'+x': [151, 355, 64, 128], '-x': [19, 355, 64, 128],
+};
+const LEFT_LIMB_PANELS = { // the left arm and left leg, at -X
+	'+y': [308, 289, 64, 64], '-y': [308, 485, 64, 64],
+	'-z': [308, 355, 64, 128], '+z': [440, 355, 64, 128],
+	'+x': [506, 355, 64, 128], '-x': [374, 355, 64, 128],
+};
+const PANELS = { torso: TORSO_PANELS, rightArm: RIGHT_LIMB_PANELS, rightLeg: RIGHT_LIMB_PANELS, leftArm: LEFT_LIMB_PANELS, leftLeg: LEFT_LIMB_PANELS };
+
+/**
+ * A copy of a body part's geometry with texture coordinates into the clothing template. Each triangle goes to
+ * the panel of the side it faces and is projected flat onto it, so the bevels of rounded parts work too.
+ */
+function templateGeometry(part, style) {
+	const key = part + ':' + style + ':template';
+	if (geometries[key]) return geometries[key];
+	const base = geometry(part, style);
+	const g = base.index ? base.toNonIndexed() : base.clone();
+	const pos = g.attributes.position;
+	const box = new THREE.Box3().setFromBufferAttribute(pos);
+	const { min, max } = box;
+	const size = box.getSize(new THREE.Vector3());
+	const panels = PANELS[part];
+	const uv = new Float32Array(pos.count * 2);
+	const a = new THREE.Vector3();
+	const b = new THREE.Vector3();
+	const c = new THREE.Vector3();
+	const n = new THREE.Vector3();
+	for (let i = 0; i < pos.count; i += 3) {
+		a.fromBufferAttribute(pos, i);
+		b.fromBufferAttribute(pos, i + 1);
+		c.fromBufferAttribute(pos, i + 2);
+		n.crossVectors(b.clone().sub(a), c.clone().sub(a));
+		const ax = Math.abs(n.x);
+		const ay = Math.abs(n.y);
+		const az = Math.abs(n.z);
+		const side = ax >= ay && ax >= az ? (n.x > 0 ? '+x' : '-x') : ay >= az ? (n.y > 0 ? '+y' : '-y') : n.z > 0 ? '+z' : '-z';
+		const [rx, ry, rw, rh] = panels[side];
+		for (let k = 0; k < 3; k++) {
+			const p = k === 0 ? a : k === 1 ? b : c;
+			const fx = (p.x - min.x) / size.x; // 0..1 across each axis
+			const fy = (p.y - min.y) / size.y;
+			const fz = (p.z - min.z) / size.z;
+			let px;
+			let py;
+			switch (side) {
+				case '-z': px = 1 - fx; py = 1 - fy; break;
+				case '+z': px = fx; py = 1 - fy; break;
+				case '+x': px = 1 - fz; py = 1 - fy; break;
+				case '-x': px = fz; py = 1 - fy; break;
+				case '+y': px = 1 - fx; py = 1 - fz; break;
+				default: px = 1 - fx; py = fz; // -y
+			}
+			// stay half a pixel inside the panel so neighbouring panels don't bleed in
+			px = rx + 0.5 + Math.min(1, Math.max(0, px)) * (rw - 1);
+			py = ry + 0.5 + Math.min(1, Math.max(0, py)) * (rh - 1);
+			uv[(i + k) * 2] = px / TEMPLATE_W;
+			uv[(i + k) * 2 + 1] = 1 - py / TEMPLATE_H;
+		}
+	}
+	g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+	return (geometries[key] = g);
+}
+
+/** Template areas: the torso panels (top) and the two limb blocks (bottom left: right limb, bottom right: left limb). */
+const TORSO_AREA = [0, 0, TEMPLATE_W, 280];
+const RIGHT_LIMB_AREA = [0, 280, 295, TEMPLATE_H - 280];
+const LEFT_LIMB_AREA = [295, 280, TEMPLATE_W - 295, TEMPLATE_H - 280];
+
+function templateTexture(draw) {
+	const canvas = document.createElement('canvas');
+	canvas.width = TEMPLATE_W;
+	canvas.height = TEMPLATE_H;
+	const g = canvas.getContext('2d');
+	draw(g);
+	const tex = new THREE.CanvasTexture(canvas);
+	tex.colorSpace = THREE.SRGBColorSpace;
+	tex.anisotropy = 4;
+	tex.generateMipmaps = false;
+	tex.minFilter = THREE.LinearFilter;
+	return tex;
+}
+
+function drawIn(g, image, area) {
+	g.save();
+	g.beginPath();
+	g.rect(...area);
+	g.clip();
+	g.drawImage(image, 0, 0, TEMPLATE_W, TEMPLATE_H);
+	g.restore();
+}
+
+/** A t-shirt picture fitted (not stretched) onto the front of the torso. */
+function drawTShirt(g, image) {
+	const [x, y, w, h] = TORSO_PANELS['-z'];
+	const scale = Math.min(w / image.width, h / image.height);
+	const dw = image.width * scale;
+	const dh = image.height * scale;
+	g.drawImage(image, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+}
+
+const PICTURE_ID = /^[1-9][0-9]{0,17}$/;
 
 /** One part of the body, swinging from its joint at (x, y). */
 function part(name, color, x, y, style, map) {
@@ -132,7 +267,11 @@ function nameTag(text) {
 }
 
 export class Character {
-	constructor({ name, appearance, showName = true, style = getBodyStyle() }) {
+	/**
+	 * @param {{ name: string, appearance?: object, showName?: boolean, style?: string,
+	 *   loadPicture?: (id: string) => Promise<ImageBitmap> }} opts  loadPicture fetches face and clothing pictures
+	 */
+	constructor({ name, appearance, showName = true, style = getBodyStyle(), loadPicture = null }) {
 		const c = { ...DEFAULT_COLORS, ...(appearance || {}) };
 		this.root = new THREE.Group();
 		this.body = new THREE.Group(); // tilts when dead
@@ -141,7 +280,8 @@ export class Character {
 		const legTop = U * 2; // hips
 		const torsoTop = legTop + U * 2; // shoulders
 
-		this.body.add(part('torso', c.torso, 0, legTop, style));
+		this.torso = part('torso', c.torso, 0, legTop, style);
+		this.body.add(this.torso);
 		this.head = part('head', c.head, 0, torsoTop, 'rounded', face());
 		this.body.add(this.head);
 		// The figure faces -Z, so its left side is at -X.
@@ -150,6 +290,18 @@ export class Character {
 		this.leftLeg = part('leftLeg', c.leftLeg, -U * 0.5, legTop, style);
 		this.rightLeg = part('rightLeg', c.rightLeg, U * 0.5, legTop, style);
 		this.body.add(this.leftArm, this.rightArm, this.leftLeg, this.rightLeg);
+		this.colors = c;
+		this.style = style;
+		this.ownTextures = [];
+		this.disposed = false;
+
+		// Uploaded face and clothing pictures load in the background; until then the plain body shows.
+		const ids = {};
+		for (const k of ['face', 'shirt', 'pants', 'tshirt']) {
+			const id = appearance && appearance[k];
+			if (typeof id === 'string' && PICTURE_ID.test(id)) ids[k] = id;
+		}
+		if (loadPicture && Object.keys(ids).length) this.dress(ids, loadPicture).catch((e) => console.warn('clothing:', e.message));
 
 		if (showName && name) {
 			this.tag = nameTag(name);
@@ -159,6 +311,72 @@ export class Character {
 		this.phase = 0;
 		this.state = 'idle';
 		this.deadFor = 0;
+	}
+
+	async dress(ids, loadPicture) {
+		const loaded = await Promise.all(Object.entries(ids).map(async ([k, id]) => {
+			try {
+				return [k, await loadPicture(id)];
+			} catch {
+				return [k, null]; // missing or not approved: leave that part plain
+			}
+		}));
+		if (this.disposed) return;
+		const pic = Object.fromEntries(loaded.filter(([, v]) => v));
+		const isTemplate = (img) => img && img.width === TEMPLATE_W && img.height === TEMPLATE_H;
+		const shirt = isTemplate(pic.shirt) ? pic.shirt : null;
+		const pants = isTemplate(pic.pants) ? pic.pants : null;
+		const tshirt = pic.tshirt || null;
+		const c = this.colors;
+
+		if (pic.face) this.wear(this.head, this.own(faceFromPicture(pic.face)), null, true);
+
+		if (shirt || pants || tshirt) {
+			// Torso and arms share one texture: body colours, then pants (torso only), shirt, t-shirt.
+			const upper = this.own(templateTexture((g) => {
+				for (const [area, color] of [[TORSO_AREA, c.torso], [RIGHT_LIMB_AREA, c.rightArm], [LEFT_LIMB_AREA, c.leftArm]]) {
+					g.fillStyle = color;
+					g.fillRect(...area);
+				}
+				if (pants) drawIn(g, pants, TORSO_AREA);
+				if (shirt) g.drawImage(shirt, 0, 0);
+				if (tshirt) drawTShirt(g, tshirt);
+			}));
+			this.wear(this.torso, upper, templateGeometry('torso', this.style));
+			if (shirt) {
+				this.wear(this.rightArm, upper, templateGeometry('rightArm', this.style));
+				this.wear(this.leftArm, upper, templateGeometry('leftArm', this.style));
+			}
+		}
+		if (pants) {
+			const lower = this.own(templateTexture((g) => {
+				for (const [area, color] of [[RIGHT_LIMB_AREA, c.rightLeg], [LEFT_LIMB_AREA, c.leftLeg]]) {
+					g.fillStyle = color;
+					g.fillRect(...area);
+				}
+				drawIn(g, pants, RIGHT_LIMB_AREA);
+				drawIn(g, pants, LEFT_LIMB_AREA);
+			}));
+			this.wear(this.rightLeg, lower, templateGeometry('rightLeg', this.style));
+			this.wear(this.leftLeg, lower, templateGeometry('leftLeg', this.style));
+		}
+	}
+
+	own(texture) {
+		this.ownTextures.push(texture);
+		return texture;
+	}
+
+	/**
+	 * Put a texture on a body part. Clothing textures carry the body colour, so the material goes white; the
+	 * head's texture is white around the face and keeps the skin colour from the material.
+	 */
+	wear(pivot, texture, geom, keepColor = false) {
+		const mesh = pivot.children[0];
+		if (geom) mesh.geometry = geom;
+		mesh.material.map = texture;
+		if (!keepColor) mesh.material.color.set('#ffffff');
+		mesh.material.needsUpdate = true;
 	}
 
 	setVisible(v) {
@@ -199,10 +417,14 @@ export class Character {
 	}
 
 	dispose() {
-		// Geometry and the face texture are shared between characters; only the materials and name tag are ours.
+		// Geometry and the default face are shared between characters; materials, the name tag and the
+		// textures made for this character's clothing are its own.
+		this.disposed = true;
+		for (const t of this.ownTextures) t.dispose();
 		this.root.traverse((o) => {
 			if (!o.material) return;
-			if (o.material.map && o.material.map !== faceTexture) o.material.map.dispose();
+			const map = o.material.map;
+			if (map && map !== faceTexture && !this.ownTextures.includes(map)) map.dispose();
 			o.material.dispose();
 		});
 	}

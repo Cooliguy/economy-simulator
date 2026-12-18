@@ -104,6 +104,7 @@ window.rer.onJoinPlay(({ address, ticket, site, placeId }) => {
 			address,
 			ticket,
 			title: `${site.replace(/^https?:\/\//, '')} \u00B7 place ${placeId}`,
+			site,
 			local: false,
 			onExit: (reason) => {
 				layer.remove();

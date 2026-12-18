@@ -135,6 +135,13 @@ if (!app.requestSingleInstanceLock()) {
 			return { ok: false, status: e.status || 0, message: e.message };
 		}
 	});
+	ipcMain.handle('site:texture', async (_e, origin, id) => {
+		try {
+			return { ok: true, ...(await site.texture(checkSite(origin), id)) };
+		} catch (e) {
+			return { ok: false, message: e.message };
+		}
+	});
 	ipcMain.handle('site:open', async (_e, origin, pagePath) => {
 		const o = checkSite(origin);
 		if (typeof pagePath !== 'string' || !pagePath.startsWith('/')) return;

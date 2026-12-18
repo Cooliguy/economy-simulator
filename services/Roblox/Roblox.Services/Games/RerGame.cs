@@ -78,7 +78,94 @@ public class RerGameService : ServiceBase, IService
             // No avatar row yet (or a bad colour id): the client draws its default colours.
             Console.WriteLine("[info] no appearance for user {0}: {1}", userId, e.Message);
         }
+        try
+        {
+            foreach (var (key, imageId) in await GetWornPictures(userId))
+                result[key] = imageId.ToString();
+        }
+        catch (Exception e)
+        {
+            Console.WriteLine("[info] no clothing for user {0}: {1}", userId, e.Message);
+        }
         return result;
+    }
+
+    private class WornPictureRow
+    {
+        public long assetId { get; set; }
+        public int assetType { get; set; }
+        public long imageId { get; set; }
+    }
+
+    /// <summary>
+    /// The face, shirt, pants and t-shirt a user wears, as the ids of their pictures (Image assets). Only items
+    /// and pictures that staff approved (and that are not 18+) are included, so games never show unchecked uploads.
+    /// </summary>
+    public async Task<Dictionary<string, long>> GetWornPictures(long userId)
+    {
+        var rows = await db.QueryAsync<WornPictureRow>(
+            @"SELECT a.id AS assetId, a.asset_type AS assetType, v.content_id AS imageId
+              FROM user_avatar_asset av
+              INNER JOIN user_asset ua ON ua.user_id = av.user_id AND ua.asset_id = av.asset_id
+              INNER JOIN asset a ON a.id = av.asset_id
+              INNER JOIN LATERAL (SELECT content_id FROM asset_version WHERE asset_id = a.id ORDER BY id DESC LIMIT 1) v ON true
+              INNER JOIN asset img ON img.id = v.content_id
+              WHERE av.user_id = :user_id AND a.asset_type = ANY(:types)
+                AND a.moderation_status = :approved AND NOT a.is_18_plus
+                AND img.asset_type = :image AND img.moderation_status = :approved AND NOT img.is_18_plus",
+            new
+            {
+                user_id = userId,
+                types = new[] { (int)Models.Assets.Type.Face, (int)Models.Assets.Type.Shirt, (int)Models.Assets.Type.Pants, (int)Models.Assets.Type.TeeShirt },
+                approved = (int)Models.Assets.ModerationStatus.ReviewApproved,
+                image = (int)Models.Assets.Type.Image,
+            });
+        var result = new Dictionary<string, long>();
+        foreach (var row in rows)
+        {
+            var key = (Models.Assets.Type)row.assetType switch
+            {
+                Models.Assets.Type.Face => "face",
+                Models.Assets.Type.Shirt => "shirt",
+                Models.Assets.Type.Pants => "pants",
+                Models.Assets.Type.TeeShirt => "tshirt",
+                _ => null,
+            };
+            if (key != null) result[key] = row.imageId;
+        }
+        return result;
+    }
+
+    public const int MaxTextureBytes = 4 * 1024 * 1024;
+
+    /// <summary>
+    /// The bytes of an approved picture (an Image asset) for the game app to draw faces and clothing with, and its
+    /// content type. Null if it is not an approved PNG or JPEG picture.
+    /// </summary>
+    public async Task<(byte[] data, string contentType)?> GetApprovedTexture(long imageId)
+    {
+        var info = await db.QuerySingleOrDefaultAsync<WornPictureRow>(
+            "SELECT id AS assetId, asset_type AS assetType FROM asset WHERE id = :id AND moderation_status = :approved AND NOT is_18_plus",
+            new { id = imageId, approved = (int)Models.Assets.ModerationStatus.ReviewApproved });
+        if (info == null || info.assetType != (int)Models.Assets.Type.Image) return null;
+        using var assets = ServiceProvider.GetOrCreate<AssetsService>(this);
+        var key = await assets.GetPictureContentKey(imageId, Models.Assets.Type.Image);
+        if (string.IsNullOrEmpty(key)) return null;
+        await using var content = await assets.GetAssetContent(key);
+        using var buffer = new MemoryStream();
+        var chunk = new byte[81920];
+        int read;
+        while ((read = await content.ReadAsync(chunk)) > 0)
+        {
+            if (buffer.Length + read > MaxTextureBytes) return null;
+            buffer.Write(chunk, 0, read);
+        }
+        var data = buffer.ToArray();
+        if (data.Length > 8 && data[0] == 0x89 && data[1] == 0x50 && data[2] == 0x4E && data[3] == 0x47)
+            return (data, "image/png");
+        if (data.Length > 3 && data[0] == 0xFF && data[1] == 0xD8 && data[2] == 0xFF)
+            return (data, "image/jpeg");
+        return null;
     }
 
     public class PlaceListEntry

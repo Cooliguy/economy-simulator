@@ -66,6 +66,22 @@ Everything that runs the games was written for RE:R: the engine, the game server
   - Anyone can make clothing and other items (UGC) and sell them for Tix.
   - Only the site owner and staff they trust can price items in Rebux or release **Limiteds**.
 
+### 👕 Faces and clothing
+
+Players make their own look with PNG pictures, on the website under **Develop**:
+
+| Item | Picture | Where it goes |
+|---|---|---|
+| **Face** | square PNG, 32 to 1024 pixels, transparent background | the front of the head (skin colour shows through) |
+| **Shirt** | 585 × 559 PNG on the [clothing template](services/2016-roblox-main/public/img/clothing-template.png) | torso and arms |
+| **Pants** | the same 585 × 559 template | torso and legs (shirts go over pants) |
+| **T-Shirt** | any PNG or JPEG | the front of the torso, over the shirt |
+
+- Every upload waits in the staff review queue. Only approved pictures are shown on the website or in games.
+- Creators can sell their faces and clothing for Tix.
+- In games, everyone appears in the face and clothes they wear on the website. Anyone without an uploaded face gets the classic smiley.
+- In the app, **Character style** on the home page switches bodies between rounded and sharp edges.
+
 ## 🧱 Making games
 
 <img src="docs/images/builder.jpg" alt="The RE:R builder" width="820">

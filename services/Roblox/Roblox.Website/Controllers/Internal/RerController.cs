@@ -326,6 +326,19 @@ public class RerController : ControllerBase
             throw new RobloxException(403, 0, "You cannot edit this place");
     }
 
+    /// <summary>
+    /// An approved picture used by a face or clothing item, for the game app to draw on characters. Only Image
+    /// assets that staff approved are served; anything else is a 404.
+    /// </summary>
+    [MVC.HttpGet("/rer/v1/textures/{imageId:long}")]
+    public async Task<MVC.IActionResult> GetTexture(long imageId)
+    {
+        var texture = await services.rerGame.GetApprovedTexture(imageId);
+        if (texture == null) return NotFound();
+        Response.Headers.Add("cache-control", "public, max-age=3600");
+        return File(texture.Value.data, texture.Value.contentType);
+    }
+
     /// <summary>The full place file (scripts included) for the builder.</summary>
     [MVC.HttpGet("/rer/v1/places/{placeId:long}/file")]
     public async Task<MVC.IActionResult> GetPlaceFile(long placeId)

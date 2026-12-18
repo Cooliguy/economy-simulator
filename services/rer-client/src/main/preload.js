@@ -16,6 +16,7 @@ contextBridge.exposeInMainWorld('rer', {
 	signIn: (origin) => ipcRenderer.invoke('site:signIn', origin),
 	signOut: (origin) => ipcRenderer.invoke('site:signOut', origin),
 	api: (origin, method, apiPath, body) => ipcRenderer.invoke('site:api', origin, method, apiPath, body),
+	texture: (origin, id) => ipcRenderer.invoke('site:texture', origin, id),
 	openOnSite: (origin, pagePath) => ipcRenderer.invoke('site:open', origin, pagePath),
 	openFile: () => ipcRenderer.invoke('file:open'),
 	saveFile: (text, name) => ipcRenderer.invoke('file:save', text, name),

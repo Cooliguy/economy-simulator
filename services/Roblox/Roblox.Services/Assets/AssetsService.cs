@@ -20,6 +20,7 @@ using Roblox.Services.App.FeatureFlags;
 using Roblox.Services.DbModels;
 using Roblox.Services.Exceptions;
 using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.Processing;
 using AssetId = Roblox.Dto.Assets.AssetId;
 using MultiGetEntry = Roblox.Dto.Assets.MultiGetEntry;
 using Type = Roblox.Models.Assets.Type;
@@ -302,7 +303,11 @@ public class AssetsService : ServiceBase, IService
                 return img;
         }
 
-        if (type == Models.Assets.Type.TeeShirt)
+        if (type == Models.Assets.Type.TeeShirt && img.width <= 2048 && img.height <= 2048)
+            return img;
+
+        // Faces go on the front of the head; they are drawn square.
+        if (type == Models.Assets.Type.Face && img.width is >= 32 and <= 1024 && img.height is >= 32 and <= 1024)
             return img;
 
         return null;
@@ -430,6 +435,110 @@ public class AssetsService : ServiceBase, IService
         await InsertOrReplaceThumbnail(assetId, latestVersion.assetVersionId, key, ModerationStatus.ReviewApproved);
     }
     
+    /// <summary>
+    /// The picture file behind an Image/Decal, or behind a clothing item or face (whose version points at an Image).
+    /// Null when there is none.
+    /// </summary>
+    public async Task<string?> GetPictureContentKey(long assetId, Models.Assets.Type assetType)
+    {
+        var version = await GetLatestAssetVersion(assetId);
+        if (assetType is Type.Image or Type.Decal)
+            return version.contentUrl;
+        if (version.contentId == 0) return null;
+        var image = await GetLatestAssetVersion(version.contentId);
+        return image.contentUrl;
+    }
+
+    // Where the parts of a 585 x 559 clothing template are (the front of each part).
+    private static readonly Rectangle TemplateTorsoFront = new(231, 74, 128, 128);
+    private static readonly Rectangle TemplateRightLimbFront = new(217, 355, 64, 128);
+    private static readonly Rectangle TemplateLeftLimbFront = new(308, 355, 64, 128);
+
+    /// <summary>
+    /// A 420 x 420 thumbnail made straight from an item's picture: the picture itself for images, faces and
+    /// t-shirts, and the front of the body (torso with arms or legs) for shirts and pants.
+    /// </summary>
+    private async Task CreateFlatThumbnail(long assetId, Models.Assets.Type assetType)
+    {
+        // One at a time, on a service of its own: this often runs in the background next to other work on a
+        // shared service (whose open transaction it must not use), and items with the same picture would write the
+        // same thumbnail file.
+        await FlatThumbnailLock.WaitAsync();
+        try
+        {
+            using var own = new AssetsService();
+            await own.CreateFlatThumbnailLocked(assetId, assetType);
+        }
+        finally
+        {
+            FlatThumbnailLock.Release();
+        }
+    }
+
+    private static readonly SemaphoreSlim FlatThumbnailLock = new(1, 1);
+
+    private async Task CreateFlatThumbnailLocked(long assetId, Models.Assets.Type assetType)
+    {
+        var key = await GetPictureContentKey(assetId, assetType);
+        if (string.IsNullOrEmpty(key))
+            throw new Exception("no picture for asset " + assetId);
+        await using var content = await GetAssetContent(key);
+        await using var buffer = new MemoryStream();
+        await content.CopyToAsync(buffer);
+        buffer.Position = 0;
+        var info = await Image.IdentifyAsync(buffer);
+        if (info == null || info.Width > 2048 || info.Height > 2048)
+            throw new Exception("picture too large or unreadable for asset " + assetId);
+        buffer.Position = 0;
+        using var picture = await Image.LoadAsync<SixLabors.ImageSharp.PixelFormats.Rgba32>(buffer);
+
+        SixLabors.ImageSharp.Image<SixLabors.ImageSharp.PixelFormats.Rgba32> art;
+        var pixelArt = false;
+        if (assetType is Type.Shirt or Type.Pants && picture.Width == 585 && picture.Height == 559)
+        {
+            // Shirts: right arm, torso, left arm side by side. Pants: torso over the two legs.
+            pixelArt = true;
+            var torso = picture.Clone(x => x.Crop(TemplateTorsoFront));
+            var right = picture.Clone(x => x.Crop(TemplateRightLimbFront));
+            var left = picture.Clone(x => x.Crop(TemplateLeftLimbFront));
+            if (assetType == Type.Shirt)
+            {
+                art = new(256, 128);
+                art.Mutate(x => x.DrawImage(right, new Point(0, 0), 1f).DrawImage(torso, new Point(64, 0), 1f).DrawImage(left, new Point(192, 0), 1f));
+            }
+            else
+            {
+                art = new(128, 256);
+                art.Mutate(x => x.DrawImage(torso, new Point(0, 0), 1f).DrawImage(right, new Point(0, 128), 1f).DrawImage(left, new Point(64, 128), 1f));
+            }
+            torso.Dispose();
+            right.Dispose();
+            left.Dispose();
+        }
+        else
+        {
+            art = picture.Clone();
+        }
+
+        using (art)
+        {
+            art.Mutate(x => x.Resize(new ResizeOptions
+            {
+                Size = new Size(380, 380),
+                Mode = ResizeMode.Max,
+                Sampler = pixelArt ? KnownResamplers.NearestNeighbor : KnownResamplers.Bicubic,
+            }));
+            using var thumb = new Image<SixLabors.ImageSharp.PixelFormats.Rgba32>(420, 420);
+            thumb.Mutate(x => x.DrawImage(art, new Point((420 - art.Width) / 2, (420 - art.Height) / 2), 1f));
+            await using var output = new MemoryStream();
+            await thumb.SaveAsPngAsync(output);
+            output.Position = 0;
+            var thumbKey = await UploadAssetContent(output, Configuration.ThumbnailsDirectory, "png");
+            var latest = await GetLatestAssetVersion(assetId);
+            await InsertOrReplaceThumbnail(assetId, latest.assetVersionId, thumbKey, ModerationStatus.ReviewApproved);
+        }
+    }
+
     private async Task CreatePackageThumbnail(long assetId, CancellationToken? cancellationToken = null)
     {
         var latestVersion = await GetLatestAssetVersion(assetId);
@@ -621,14 +730,15 @@ public class AssetsService : ServiceBase, IService
         List<Task> thumbRequests = new();
         switch (assetType)
         {
+            // Pictures and clothing: RE:R has no Roblox renderer, so these get a flat thumbnail made from the picture.
             case Models.Assets.Type.Image:
             case Models.Assets.Type.Decal:
             case Models.Assets.Type.Face:
-                thumbRequests.Add(CreateAssetTextureThumbnail(assetId, assetType, cancellationToken));
-                break;
-            // clothing
             case Models.Assets.Type.Shirt:
             case Models.Assets.Type.Pants:
+            case Models.Assets.Type.TeeShirt:
+                thumbRequests.Add(CreateFlatThumbnail(assetId, assetType));
+                break;
             // package stuff
             case Type.Torso:
             case Type.Head:
@@ -640,9 +750,6 @@ public class AssetsService : ServiceBase, IService
                 break;
             case Models.Assets.Type.Package:
                 thumbRequests.Add(CreatePackageThumbnail(assetId, cancellationToken));
-                break;
-            case Models.Assets.Type.TeeShirt:
-                thumbRequests.Add(CreateTeeShirtThumbnail(assetId, cancellationToken));
                 break;
             // items without custom icons
             case Models.Assets.Type.Animation:

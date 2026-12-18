@@ -129,4 +129,30 @@ async function signOut(origin) {
 	csrfTokens.delete(origin);
 }
 
-module.exports = { api, join, signIn, signOut, signedInUser, ApiError };
+// Pictures for faces and clothing (approved by the website's staff). Kept in memory while the app runs.
+const MAX_TEXTURE_BYTES = 4 * 1024 * 1024;
+const textureCache = new Map(); // origin + id -> Promise<{ type, bytes }>
+async function fetchTexture(origin, id) {
+	const res = await siteSession(origin).fetch(`${origin}/rer/v1/textures/${id}`, { redirect: 'manual', headers: { accept: 'image/png, image/jpeg' } });
+	if (!res.ok) throw new ApiError(`The website answered ${res.status}`, res.status);
+	const type = (res.headers.get('content-type') || '').split(';')[0].trim();
+	if (type !== 'image/png' && type !== 'image/jpeg') throw new ApiError('not a picture', 415);
+	const length = Number(res.headers.get('content-length') || 0);
+	if (length > MAX_TEXTURE_BYTES) throw new ApiError('picture too large', 413);
+	const bytes = new Uint8Array(await res.arrayBuffer());
+	if (bytes.length > MAX_TEXTURE_BYTES) throw new ApiError('picture too large', 413);
+	return { type, bytes };
+}
+function texture(origin, id) {
+	if (typeof id !== 'string' || !/^[1-9][0-9]{0,17}$/.test(id)) return Promise.reject(new ApiError('bad picture id', 400));
+	const key = origin + ' ' + id;
+	if (!textureCache.has(key)) {
+		if (textureCache.size >= 300) textureCache.delete(textureCache.keys().next().value);
+		const p = fetchTexture(origin, id);
+		p.catch(() => textureCache.delete(key)); // try again next time
+		textureCache.set(key, p);
+	}
+	return textureCache.get(key);
+}
+
+module.exports = { api, join, signIn, signOut, signedInUser, texture, ApiError };

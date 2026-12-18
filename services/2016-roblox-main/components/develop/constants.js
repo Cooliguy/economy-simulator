@@ -95,6 +95,12 @@ const developerPages = [
     element: props => <Clothing id={12} {...props}/>,
   },
   {
+    id: 18,
+    name: 'Faces',
+    url: '/develop?View=18',
+    element: props => <Clothing id={18} {...props}/>,
+  },
+  {
     id: 38,
     name: 'Plugins',
     url: '/develop?View=38',
