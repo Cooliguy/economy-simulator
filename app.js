@@ -30,7 +30,7 @@
  *
  * On a hosting panel (only app.js uploaded, started as plain "node app.js"):
  *   - if the rest of the code is missing, it is downloaded from GitHub first (RER_REPO / RER_BRANCH change where from);
- *   - the website listens on port 34984, or on the port the host gives (PORT or SERVER_PORT, or set RER_PORT);
+ *   - the website listens on port 34984 (RER_PORT changes it; RER_PORT=panel uses the panel's PORT/SERVER_PORT);
  *   - the first start runs setup without questions, then starts the site. A "starting up" page answers on
  *     that port meanwhile. Set PGHOST/PGUSER/PGPASSWORD/PGDATABASE, RER_REDIS and RER_PUBLIC_URL if the defaults
  *     do not fit.
@@ -60,10 +60,15 @@ const ROOT = __dirname;
 const REPO = process.env.RER_REPO || 'Cooliguy/economy-simulator';
 const BRANCH = process.env.RER_BRANCH || 'claude/awesome-cray-lhxhjb';
 const HOME_URL = 'https://rer.framebound.win';
-// The website's port: the one a hosting panel gives (Pterodactyl uses SERVER_PORT, most others PORT), or
-// RER_PORT, or 34984 (the port rer.framebound.win's server uses). It listens on all interfaces.
+// The website's port: 34984, the port rer.framebound.win's traffic is sent to, on all network interfaces.
+// A hosting panel's PORT / SERVER_PORT is NOT used, because it can differ from the port the domain points at.
+// Set RER_PORT to use another port (RER_PORT=panel uses the panel's port).
 const DEFAULT_PORT = 34984;
-const HOST_PORT = Number(process.env.PORT || process.env.SERVER_PORT || process.env.RER_PORT) || DEFAULT_PORT;
+const HOST_PORT = (() => {
+	const want = process.env.RER_PORT;
+	if (want === 'panel') return Number(process.env.PORT || process.env.SERVER_PORT) || DEFAULT_PORT;
+	return Number(want) || DEFAULT_PORT;
+})();
 const isWin = process.platform === 'win32';
 const DIR = {
 	website: path.join(ROOT, 'services', 'Roblox', 'Roblox.Website'),
@@ -596,7 +601,7 @@ class Service {
 	}
 }
 
-async function start(flags) {
+async function start(flags, page = null) {
 	const settings = loadAppSettings();
 	const launcher = loadLauncher();
 	const want = {
@@ -655,6 +660,7 @@ async function start(flags) {
 		}));
 	}
 
+	if (page) await page.close(); // free the site's port for the website
 	step(`Starting ${services.map((s) => s.name).join(', ')}  (Ctrl+C to stop)`);
 	for (const s of services) s.start();
 	if (autoUpdateOn(flags)) scheduleUpdates(() => Promise.all(services.map((s) => s.stop())));
@@ -954,16 +960,35 @@ function scheduleUpdates(stopServices) {
 function supervise() {
 	return new Promise(() => {
 		let child = null;
+		let stopping = false;
+		let crashes = 0;
+		let startedAt = 0;
+		// With nobody at a console (a hosting panel), a crash - for example the system stopping a build that ran out
+		// of memory - restarts the launcher after a pause, with a page on the site's port meanwhile, so the site
+		// never just disappears. At a console, the error is shown and app.js exits as usual.
+		const keepAlive = !process.stdin.isTTY && process.env.RER_RESTART_ON_CRASH !== '0';
 		const launch = () => {
+			startedAt = Date.now();
 			child = spawn(process.execPath, process.argv.slice(1), { stdio: 'inherit', env: { ...process.env, RER_SUPERVISED: '1' } });
 			child.on('exit', (code, signal) => {
+				child = null;
+				if (stopping) return process.exit(0);
 				if (code === UPDATE_EXIT_CODE) return launch();
-				process.exit(code === null ? (signal ? 1 : 0) : code);
+				if (code === 0 || !keepAlive) return process.exit(code === null ? (signal ? 1 : 0) : code);
+				if (Date.now() - startedAt > 30 * 60_000) crashes = 0; // it ran fine for a while
+				const minutes = [1, 2, 5, 10][Math.min(crashes++, 3)];
+				fail(`app.js stopped (${signal ? 'killed by ' + signal + (signal === 'SIGKILL' ? ' - often the server ran out of memory' : '') : 'exit code ' + code}). Starting again in ${minutes} minute${minutes > 1 ? 's' : ''}.`);
+				const page = startupPage(HOST_PORT);
+				page.set(`The server stopped unexpectedly and starts again in ${minutes} minute${minutes > 1 ? 's' : ''}`);
+				setTimeout(async () => {
+					await page.close();
+					if (!stopping) launch();
+				}, minutes * 60_000);
 			});
 		};
 		// Ctrl+C reaches the child too (same console); a panel's stop signal may only reach this process.
-		process.on('SIGINT', () => {});
-		for (const sig of ['SIGTERM', 'SIGHUP']) process.on(sig, () => (child ? child.kill(sig) : process.exit(0)));
+		process.on('SIGINT', () => { stopping = true; if (!child) process.exit(0); });
+		for (const sig of ['SIGTERM', 'SIGHUP']) process.on(sig, () => { stopping = true; child ? child.kill(sig) : process.exit(0); });
 		launch();
 	});
 }
@@ -1011,7 +1036,7 @@ async function fetchCode() {
 
 /** While setting up, answer on the site's port so visitors see a message instead of an error. */
 function startupPage(port) {
-	if (!port) return { close() {}, set() {} };
+	if (!port) return { closed: false, close() { this.closed = true; }, set() {} };
 	let status = 'Setting up';
 	const server = require('http').createServer((_req, res) => {
 		res.writeHead(503, { 'content-type': 'text/html; charset=utf-8', 'retry-after': '60', 'cache-control': 'no-store' });
@@ -1021,35 +1046,52 @@ function startupPage(port) {
 	});
 	server.on('error', () => {}); // port busy: skip the page
 	server.listen(port, '0.0.0.0');
-	return {
+	const page = {
+		closed: false,
 		set(s) { status = s; },
-		close() { return new Promise((r) => server.close(() => r())); },
+		close() {
+			page.closed = true;
+			return new Promise((r) => server.close(() => r()));
+		},
 	};
+	return page;
 }
 
 /** Plain "node app.js": set up on the first run (no questions when nobody can answer), then start. */
+function announcePort() {
+	const panel = Number(process.env.PORT || process.env.SERVER_PORT) || 0;
+	say(c.bold(`  Website port: ${HOST_PORT}`) + (panel && panel !== HOST_PORT ? c.yellow(`  (the panel's port is ${panel}; set RER_PORT=panel to use that instead)`) : ''));
+}
+
 async function auto(flags) {
+	announcePort();
 	const page = startupPage(HOST_PORT);
-	try {
-		await fetchCode();
-		if (!exists(FILE.appsettings) || !websiteDll()) {
-			page.set('Installing and building (this takes a few minutes the first time)');
-			if (!process.stdin.isTTY) flags.add('--yes');
-			await setup(flags);
+	const waits = [1, 2, 5, 10]; // minutes between tries
+	for (let attempt = 0; ; attempt++) {
+		try {
+			await fetchCode();
+			if (!exists(FILE.appsettings) || !websiteDll()) {
+				page.set('Installing and building (this takes a few minutes the first time)');
+				if (!process.stdin.isTTY) flags.add('--yes');
+				await setup(flags);
+			}
+			page.set('Starting');
+			const settings = loadAppSettings();
+			if (!(await checkDataServices(settings))) throw new UserError('PostgreSQL and Redis must be running before the site can start (see above)');
+			return await start(flags, page);
+		} catch (e) {
+			if (page.closed) throw e; // the services were already started
+			// Keep the "starting up" page up with the reason and try again by itself, instead of exiting:
+			// on a hosting panel an exit leaves nothing on the port and visitors get an error from the proxy.
+			const minutes = waits[Math.min(attempt, waits.length - 1)];
+			const reason = e instanceof UserError ? e.message : (e && e.code === 'ECONNREFUSED') ? `Could not connect to ${e.address}:${e.port}` : 'see the server console';
+			if (e instanceof UserError) fail(e.message); else console.error(e);
+			page.set(`Waiting: ${reason}. Trying again in ${minutes} minute${minutes > 1 ? 's' : ''}`);
+			say(c.yellow(`\n  Fix the problem above. app.js tries again in ${minutes} minute${minutes > 1 ? 's' : ''}; the site shows a "starting up" page until then.`));
+			await sleep(minutes * 60_000);
+			page.set('Trying again');
 		}
-		page.set('Starting');
-		const settings = loadAppSettings();
-		if (!(await checkDataServices(settings))) throw new UserError('PostgreSQL and Redis must be running before the site can start (see above).');
-	} catch (e) {
-		if (!HOST_PORT) throw e;
-		// on a hosting panel, keep the page up with the reason instead of crash-looping
-		fail(e.message || String(e));
-		page.set('Setup stopped: ' + (e instanceof UserError ? e.message : 'see the console') + '. Fix it, then restart the server');
-		say(c.yellow('\n  Fix the problem above, then restart the server. The site shows a "starting up" page until then.'));
-		return new Promise(() => {});
 	}
-	await page.close();
-	return start(flags);
 }
 
 async function main() {

@@ -102,10 +102,14 @@ Some hosts only let you upload files and set a start command, such as Pterodacty
 On the first start, `app.js` does this:
 
 1. Downloads the rest of the code from GitHub. Set `RER_REPO` or `RER_BRANCH` to change where from.
-2. Listens on port **34984** on all network interfaces, or on the port the panel gives (`PORT` or `SERVER_PORT`). Set `RER_PORT` to choose another port.
+2. Listens on port **34984** on all network interfaces. Set `RER_PORT` to choose another port, or `RER_PORT=panel` to use the port the panel gives (`PORT` or `SERVER_PORT`).
 3. Sets itself up with no questions, then starts the site.
 
-While it sets up, a "starting up" page answers on that port. If something is missing, such as PostgreSQL, the page says what. The console says how to fix it.
+While it sets up, a "starting up" page answers on that port. If something is missing, such as PostgreSQL, the page says what. The console says how to fix it. app.js tries again by itself after 1, 2, 5 and then every 10 minutes, so there is no need to restart it once the problem is fixed.
+
+If app.js stops unexpectedly (for example the system stops a build that ran out of memory), it starts again after a pause and shows the page meanwhile. Building needs about 3 GB of memory. Set `RER_RESTART_ON_CRASH=0` to turn this off.
+
+If the site shows Cloudflare's "Web server is down" (error 521), nothing answers on port 34984: check that app.js is running, that the console says `Website port: 34984`, and that the domain points at that port.
 
 > ⚠️ **Check two things before you pick a panel host:**
 > - It must have .NET 8, PostgreSQL and Redis. Many game-server panels don't.

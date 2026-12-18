@@ -140,7 +140,7 @@ node app.js start      # runs the website, game server and the rest; restarts an
 **On a hosting panel**, upload only [`app.js`](https://github.com/Cooliguy/economy-simulator/releases/latest/download/app.js) and set the start command to `node app.js`. On the first start, it:
 
 - downloads the rest of the code;
-- listens on port 34984 (or the panel's port, if it gives one);
+- listens on port 34984 (`RER_PORT` changes it);
 - sets itself up;
 - shows a "starting up" page until the site is ready.
 
