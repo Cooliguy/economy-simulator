@@ -1,5 +1,6 @@
 // Home screen: the websites this app knows, sign in, your places (play or edit), and offline building.
 import { el, modal, toast } from '../ui.js';
+import { getBodyStyle, setBodyStyle } from '../common/character.js';
 
 const fmtDate = (s) => {
 	const d = new Date(s);
@@ -162,6 +163,19 @@ export class Home {
 			el('div', { class: 'row' },
 				el('button', { class: 'btn primary', onclick: () => this.opts.onEdit(null) }, 'New place'),
 				el('button', { class: 'btn', onclick: () => this.openFile() }, 'Open file'))));
+
+		const style = getBodyStyle();
+		const styleButton = (value, label) => el('button', {
+			class: 'btn' + (style === value ? ' primary' : ''),
+			onclick: () => {
+				setBodyStyle(value);
+				this.render();
+			},
+		}, label);
+		out.push(el('div', { class: 'card' },
+			el('h2', {}, 'Character style'),
+			el('p', { class: 'muted' }, 'How bodies look in games on this computer. Heads stay rounded either way.'),
+			el('div', { class: 'row' }, styleButton('rounded', 'Rounded edges'), styleButton('sharp', 'Sharp edges'))));
 		return out;
 	}
 

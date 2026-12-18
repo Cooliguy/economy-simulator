@@ -16,9 +16,41 @@ const DEFAULT_COLORS = {
 
 const U = 0.9; // one body "unit": the torso is 2 x 2 x 1 units
 
+// Body style, a setting on the home page: 'rounded' (the model's bevelled blocks) or 'sharp' (plain boxes).
+// The head always keeps the model's rounded shape.
+const STYLE_KEY = 'rer.bodyStyle';
+export const BODY_STYLES = ['rounded', 'sharp'];
+export function getBodyStyle() {
+	try {
+		const s = localStorage.getItem(STYLE_KEY);
+		return BODY_STYLES.includes(s) ? s : 'rounded';
+	} catch {
+		return 'rounded';
+	}
+}
+export function setBodyStyle(style) {
+	if (!BODY_STYLES.includes(style)) return;
+	try {
+		localStorage.setItem(STYLE_KEY, style);
+	} catch {
+		// not saved; the default is used next time
+	}
+}
+
 // The model's parts, built once and shared by every character.
 const geometries = {};
-function geometry(part) {
+function geometry(part, style = 'rounded') {
+	if (style === 'sharp' && part !== 'head') {
+		const key = part + ':sharp';
+		if (geometries[key]) return geometries[key];
+		// A plain box filling the same space as the rounded part.
+		const box = new THREE.Box3().setFromBufferAttribute(geometry(part).attributes.position);
+		const size = box.getSize(new THREE.Vector3());
+		const center = box.getCenter(new THREE.Vector3());
+		const g = new THREE.BoxGeometry(size.x, size.y, size.z);
+		g.translate(center.x, center.y, center.z);
+		return (geometries[key] = g);
+	}
 	if (geometries[part]) return geometries[part];
 	const p = MODEL.parts[part];
 	const g = new THREE.BufferGeometry();
@@ -62,9 +94,9 @@ function face() {
 }
 
 /** One part of the body, swinging from its joint at (x, y). */
-function part(name, color, x, y, map) {
+function part(name, color, x, y, style, map) {
 	const pivot = new THREE.Group();
-	const mesh = new THREE.Mesh(geometry(name), new THREE.MeshStandardMaterial({ color: new THREE.Color(color), roughness: 0.7, map: map || null }));
+	const mesh = new THREE.Mesh(geometry(name, style), new THREE.MeshStandardMaterial({ color: new THREE.Color(color), roughness: 0.7, map: map || null }));
 	mesh.castShadow = true;
 	pivot.add(mesh);
 	pivot.position.set(x, y, 0);
@@ -97,7 +129,7 @@ function nameTag(text) {
 }
 
 export class Character {
-	constructor({ name, appearance, showName = true }) {
+	constructor({ name, appearance, showName = true, style = getBodyStyle() }) {
 		const c = { ...DEFAULT_COLORS, ...(appearance || {}) };
 		this.root = new THREE.Group();
 		this.body = new THREE.Group(); // tilts when dead
@@ -106,14 +138,14 @@ export class Character {
 		const legTop = U * 2; // hips
 		const torsoTop = legTop + U * 2; // shoulders
 
-		this.body.add(part('torso', c.torso, 0, legTop));
-		this.head = part('head', c.head, 0, torsoTop, face());
+		this.body.add(part('torso', c.torso, 0, legTop, style));
+		this.head = part('head', c.head, 0, torsoTop, 'rounded', face());
 		this.body.add(this.head);
 		// The figure faces -Z, so its left side is at -X.
-		this.leftArm = part('leftArm', c.leftArm, -U * 1.5, torsoTop);
-		this.rightArm = part('rightArm', c.rightArm, U * 1.5, torsoTop);
-		this.leftLeg = part('leftLeg', c.leftLeg, -U * 0.5, legTop);
-		this.rightLeg = part('rightLeg', c.rightLeg, U * 0.5, legTop);
+		this.leftArm = part('leftArm', c.leftArm, -U * 1.5, torsoTop, style);
+		this.rightArm = part('rightArm', c.rightArm, U * 1.5, torsoTop, style);
+		this.leftLeg = part('leftLeg', c.leftLeg, -U * 0.5, legTop, style);
+		this.rightLeg = part('rightLeg', c.rightLeg, U * 0.5, legTop, style);
 		this.body.add(this.leftArm, this.rightArm, this.leftLeg, this.rightLeg);
 
 		if (showName && name) {
