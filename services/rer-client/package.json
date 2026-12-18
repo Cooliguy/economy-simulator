@@ -5,6 +5,9 @@
   "private": true,
   "description": "The Retro Economy: Redux game app: play games and build your own.",
   "main": "src/main/main.js",
+  "rerHomeSites": [
+    "https://rer.framebound.win"
+  ],
   "license": "MIT",
   "author": "Retro Economy: Redux",
   "scripts": {

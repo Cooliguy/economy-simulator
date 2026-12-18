@@ -35,3 +35,12 @@ test('Settings saves, reloads and survives a broken file', () => {
 	fs.writeFileSync(path.join(dir, 'settings.json'), 'garbage');
 	assert.deepStrictEqual(new Settings(dir).data, { sites: [], lastSite: null });
 });
+
+test('Settings starts with the home site, and keeps what the player chose later', () => {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rer-settings-'));
+	const home = ['https://rer.example/', 'javascript:x'];
+	const s = new Settings(dir, home);
+	assert.deepStrictEqual(s.data, { sites: ['https://rer.example'], lastSite: 'https://rer.example' });
+	s.removeSite('https://rer.example');
+	assert.deepStrictEqual(new Settings(dir, home).data.sites, [], 'a removed home site stays removed');
+});

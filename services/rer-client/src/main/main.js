@@ -196,7 +196,7 @@ if (!app.requestSingleInstanceLock()) {
 		handleLink(link);
 	});
 	app.whenReady().then(() => {
-		settings = new Settings(app.getPath('userData'));
+		settings = new Settings(app.getPath('userData'), require('../../package.json').rerHomeSites || []);
 		createWindow();
 	});
 	app.on('window-all-closed', () => {

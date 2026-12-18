@@ -4,9 +4,14 @@ const fs = require('fs');
 const path = require('path');
 
 class Settings {
-	constructor(dir) {
+	/**
+	 * @param {string} dir          folder for settings.json
+	 * @param {string[]} [defaults] websites known on first run (the app's home site)
+	 */
+	constructor(dir, defaults = []) {
 		this.file = path.join(dir, 'settings.json');
-		this.data = { sites: [], lastSite: null };
+		const known = [...new Set(defaults.map(siteOrigin).filter(Boolean))];
+		this.data = { sites: known, lastSite: known[0] || null };
 		try {
 			const saved = JSON.parse(fs.readFileSync(this.file, 'utf8'));
 			const sites = Array.isArray(saved.sites) ? saved.sites.map(siteOrigin).filter(Boolean) : [];
