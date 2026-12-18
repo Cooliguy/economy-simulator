@@ -1,4 +1,5 @@
 import { createUseStyles } from "react-jss";
+import { BRAND_NAME } from "../../lib/brand";
 
 const useCatalogLegendStyles = createUseStyles({
   summary: {
@@ -50,7 +51,7 @@ const CatalogLegend = props => {
           {
             image: '/img/limitedUOverlay_small.png',
             title: 'Limited Unique Items',
-            description: 'A limited supply originally sold by ROBLOX. Each unit is labeled with a serial number. Once sold out, owners can re-sell them to other users.',
+            description: 'A limited supply originally sold by ' + BRAND_NAME + '. Each unit is labeled with a serial number. Once sold out, owners can re-sell them to other users.',
           },
         ].map(v => {
           return <LegendEntry image={v.image} key={v.title} title={v.title} description={v.description}></LegendEntry>

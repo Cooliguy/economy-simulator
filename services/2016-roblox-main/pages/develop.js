@@ -1,6 +1,7 @@
 import { useRouter } from "next/dist/client/router";
 import Develop from "../components/develop";
 import t from "../lib/t";
+import { pageTitle } from "../lib/brand";
 
 const DevelopPage = props => {
   const router = useRouter();
@@ -11,7 +12,7 @@ const DevelopPage = props => {
 
 DevelopPage.getInitialProps = () => {
   return {
-    title: 'Develop - ROBLOX',
+    title: pageTitle('Develop'),
   }
 }
 

@@ -5,6 +5,7 @@ import useButtonStyles from "../../../styles/buttonStyles";
 import ActionButton from "../../actionButton";
 import getFlag from "../../../lib/getFlag";
 import GetCookie from "./getCookie";
+import { BRAND_NAME } from "../../../lib/brand";
 const loginThroughCookieRequired = getFlag('requireLoginThroughCookie', true);
 import axios from 'axios';
 
@@ -106,7 +107,7 @@ const LoginArea = props => {
             showCookieTutorial ? <GetCookie setVisible={setShowCookieTutorial} /> : null
         }
         <div className='col-12'>
-            <h1 className={s.header}>Login to ROBLOX</h1>
+            <h1 className={s.header}>Login to {BRAND_NAME}</h1>
             {feedback && <p className='mb-2 mt-1 text-danger'>{feedback}</p>}
         </div>
         <div className='col-12'>

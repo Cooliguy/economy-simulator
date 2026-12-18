@@ -14,6 +14,13 @@ public class GameServerConfigEntry
 /// distributed manually by staff (event grants). Every value can be overridden from the "Economy"
 /// section of appsettings.json.
 /// </summary>
+/// <summary>Site branding shown in server-rendered pages. The Next.js frontend has the same values in lib/brand.js.</summary>
+public static class Brand
+{
+    public const string Name = "Retro Economy: Redux";
+    public const string ShortName = "RE:R";
+}
+
 public class EconomyConfiguration
 {
     /// <summary>Tix granted once per day for visiting the site. 0 disables it.</summary>

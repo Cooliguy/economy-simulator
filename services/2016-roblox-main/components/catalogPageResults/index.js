@@ -4,6 +4,7 @@ import CatalogPageStore from "../../stores/catalogPage";
 import CatalogPageCard from "../catalogPageCard";
 import CatalogPagination from "../catalogPagination";
 import OldSelect from "../oldSelect";
+import { BRAND_NAME } from "../../lib/brand";
 
 const useResultStyles = createUseStyles({
   pageTitle: {
@@ -126,7 +127,7 @@ const CatalogPageResults = props => {
 
   const getTitle = () => {
     if (store.category === 'Featured') {
-      return <h1 className={s.pageTitle}>Featured Items on ROBLOX</h1>;
+      return <h1 className={s.pageTitle}>Featured Items on {BRAND_NAME}</h1>;
     }
     let title = getDisplayNameForCombination(store.category, store.subCategory);
     const currentOffset = Math.trunc(store.page / store.limit + 1) || 0;

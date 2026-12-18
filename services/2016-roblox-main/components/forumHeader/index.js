@@ -1,5 +1,6 @@
 import Link from "../link";
 import getFlag from "../../lib/getFlag";
+import { BRAND_SHORT } from "../../lib/brand";
 
 const ForumHeader = props => {
   return <div className='row'>
@@ -35,7 +36,7 @@ export default ForumHeader;
 export const ForumHeaderSubCategory = ({cat, sub}) => {
   return <ForumHeader>
     <p className='fw-bold'>
-      <Link href='/Forum/Default.aspx'><a>ROBLOX Forum</a></Link>{' » '}
+      <Link href='/Forum/Default.aspx'><a>{BRAND_SHORT} Forum</a></Link>{' » '}
       <Link href={'/Forum/ForumGroup.aspx?ForumID='+cat.id}><a>{cat.name}</a></Link>{' » '}
       <Link href={'/Forum/ShowForum.aspx?ForumID=' + sub.id}><a>{sub.name}</a></Link>
     </p>

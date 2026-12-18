@@ -212,7 +212,7 @@
 					</li>
 				{/if}
 				<li class="nav-item mt-2 d-md-none d-block">
-					<a class="nav-link" href="/">Back to ROBLOX</a>
+					<a class="nav-link" href="/">Back to Retro Economy: Redux</a>
 				</li>
 			</ul>
 		</div>

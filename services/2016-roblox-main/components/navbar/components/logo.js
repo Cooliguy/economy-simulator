@@ -5,7 +5,7 @@ const useLogoStyles = createUseStyles({
   imgDesktop: {
     width: '118px',
     height: '30px',
-    backgroundImage: `url(/img/roblox_logo.svg)`,
+    backgroundImage: `url(/img/rer_logo.svg)`,
     backgroundSize: '118px 30px',
     display: 'none',
     '@media(min-width: 1301px)': {
@@ -13,7 +13,7 @@ const useLogoStyles = createUseStyles({
     },
   },
   imgMobile: {
-    backgroundImage: `url(/img/logo_R.svg)`,
+    backgroundImage: `url(/img/rer_logo_small.svg)`,
     width: '30px',
     height: '30px',
     display: 'block',
@@ -47,10 +47,12 @@ const Logo = () => {
     <div className={s.openSideNavMobile + ' icon-menu'} onClick={() => {
       navStore.setIsSidebarOpen(!navStore.isSidebarOpen);
     }}></div>
-    <div className={s.imgDesktop}></div>
-    <div className={s.imgMobileWrapper}>
-      <div className={s.imgMobile}></div>
-    </div>
+    <a href='/home' aria-label='Retro Economy: Redux home'>
+      <div className={s.imgDesktop}></div>
+      <div className={s.imgMobileWrapper}>
+        <div className={s.imgMobile}></div>
+      </div>
+    </a>
   </div>
 }
 

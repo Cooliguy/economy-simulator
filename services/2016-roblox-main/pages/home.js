@@ -2,6 +2,7 @@ import React from 'react';
 import MyDashboard from '../components/myDashboard';
 import DashboardStore from '../components/myDashboard/stores/dashboardStore';
 import Theme2016 from '../components/theme2016';
+import { pageTitle } from "../lib/brand";
 
 export default function AuthenticatedHomePage() {
   return <Theme2016>
@@ -14,7 +15,7 @@ export default function AuthenticatedHomePage() {
 export const getStaticProps = () => {
   return {
     props: {
-      title: 'Home - ROBLOX',
+      title: pageTitle('Home'),
     },
   }
 }

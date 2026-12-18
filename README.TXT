@@ -1,3 +1,15 @@
+RETRO ECONOMY: REDUX (RE:R)
+===========================
+A community-focused 2016 revival with a gameplay-first economy:
+* Tix are the everyday currency: earned by playing on live servers (2 Tix/min after 3 minutes, up to 120 per session
+  and 600 per day), 10 daily login Tix, and 1 Tix per unique daily visitor for game creators. Tunable under "Economy"
+  in appsettings.json.
+* Robux are rare: nobody earns them automatically. Staff award them for events from Admin > Grant Event Robux (audit
+  logged). Only the owner (OwnerUserId) and staff with "SetRobuxPrice"/"MakeItemLimited" can price items in Robux or
+  release Limiteds. Anyone can sell their own creations for Tix. The Robux/Tix currency exchange is closed.
+* Moderation: a configurable text filter (Roblox.Libraries/Json/text-filter.json), a human review queue instead of
+  automatic bans, and ban appeals.
+
 This is the source code as of December 15, 2022. Some parts have been removed due to them being irrelevant to most people (e.g. a deployment program). Although it's easy to get the basics up and running, you will probably have to make many changes for it to be completely functional.
 
 This requires Linux or Windows + WSL. It might also work on Mac, but I haven't tried.

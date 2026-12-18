@@ -4,6 +4,7 @@ import { getUserRobloxBadges } from "../../../services/accountInformation";
 import SmallButtonLink from "./smallButtonLink";
 import Subtitle from "./subtitle";
 import Link from "../../link";
+import { BRAND_SHORT } from "../../../lib/brand";
 
 const useBadgeStyles = createUseStyles({
   label: {
@@ -41,7 +42,7 @@ const RobloxBadges = props => {
 
   return <div className='row d-none d-lg-flex'>
     <div className='col-10'>
-      <Subtitle>Roblox Badges ({badges.length})</Subtitle>
+      <Subtitle>{BRAND_SHORT} Badges ({badges.length})</Subtitle>
     </div>
     <div className='col-6 col-lg-2'>
       {badges.length > 6 &&

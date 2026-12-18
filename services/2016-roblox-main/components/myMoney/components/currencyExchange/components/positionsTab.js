@@ -97,7 +97,7 @@ const PositionsTab = props => {
                 {(store.statistics.average.robuxToTickets - store.statistics.average.ticketsToRobux) / 1000}
               </p>
             </Side>
-            <Side title='Available Tickets'>
+            <Side title='Available Tix'>
               {
                 store.statistics.positions.tickets.map(v => {
                   let rate = v.rate / 1000;

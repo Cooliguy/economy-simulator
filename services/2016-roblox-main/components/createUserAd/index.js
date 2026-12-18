@@ -4,6 +4,7 @@ import { createUseStyles } from "react-jss";
 import { uploadAdvertisement } from "../../services/ads";
 import useButtonStyles from "../../styles/buttonStyles";
 import ActionButton from "../actionButton";
+import { BRAND_NAME } from "../../lib/brand";
 
 const useStyles = createUseStyles({
   heading: {
@@ -53,7 +54,7 @@ const CreateUserAd = props => {
       </div>
       <div className='col-12 mt-4'>
         <h2>Instructions</h2>
-        <p>On ROBLOX, users can bid an amount of robux to buy advertising for their places, groups, clothing, and models.</p>
+        <p>On {BRAND_NAME}, users can bid an amount of Robux to buy advertising for their places, groups, clothing, and models.</p>
         <p>Download, Edit, and Upload one of the following templates:</p>
         <ul className={s.buttonList}>
           <li className='mb-2'>

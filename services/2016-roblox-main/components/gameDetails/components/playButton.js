@@ -44,9 +44,8 @@ const PlayButton = props => {
     }else if (getFlag('launchUsingEsWeb', false)) {
       window.location.href = '/RobloxApp/Play?placeId=' + props.placeId;
     }else{
-      // TODO: Roblox URI handling here (is this even possible?)
-      alert('Support for joining ROBLOX games is not implemented. You will be redirected to ROBLOX to play this game.');
-      window.location.href = 'https://www.roblox.com/games/' + props.placeId + '/--';
+      // No launcher configured. Place ids here don't match roblox.com, so never send players off-site.
+      alert('Joining games needs the Retro Economy: Redux client. Ask a staff member how to install it.');
     }
   }
 
