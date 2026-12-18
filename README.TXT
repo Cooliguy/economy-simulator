@@ -33,6 +33,11 @@ repository, then from its folder run:
   node app.js status         shows which parts are running
   node app.js update         pulls the latest code, then installs, migrates and builds again
 
+On a hosting panel you can upload just app.js and set the start command to "node app.js": it downloads the rest
+of the code, uses the port the panel gives (PORT / SERVER_PORT), sets itself up on the first start and shows a
+"starting up" page meanwhile. The host still needs .NET 8, PostgreSQL and Redis, and games need TCP ports
+53640-53649 open - many game-server panels only give one port, so check that first.
+
 Put HTTPS in front of the site (Cloudflare, Caddy or nginx) before sharing it publicly, and choose listen address
 127.0.0.1 during setup when that proxy runs on the same machine. The manual steps below do the same thing by hand.
 

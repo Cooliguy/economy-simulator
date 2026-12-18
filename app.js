@@ -6,6 +6,7 @@
  * One script to set up, run and update the whole site on a hosting machine. It only uses Node's
  * built-in modules, so it works before anything is installed.
  *
+ *   node app.js                     Set up on the first run, then start (handy on hosting panels).
  *   node app.js setup               First-time setup (safe to re-run): checks tools, writes every config
  *                                   file with matching random secrets, installs, migrates, builds.
  *   node app.js start               Start everything and keep it running (restarts crashed services).
@@ -20,6 +21,13 @@
  *
  * PostgreSQL (13+) and Redis must already be installed and running; this script checks for them but does
  * not manage them. Ctrl+C stops every service it started.
+ *
+ * On a hosting panel (only app.js uploaded, started as plain "node app.js"):
+ *   - if the rest of the code is missing, it is downloaded from GitHub first (RER_REPO / RER_BRANCH change where from);
+ *   - the website listens on the port the host gives (PORT or SERVER_PORT);
+ *   - the first start runs setup without questions, then starts the site. A "starting up" page answers on
+ *     that port meanwhile. Set PGHOST/PGUSER/PGPASSWORD/PGDATABASE, RER_REDIS and RER_PUBLIC_URL if the defaults
+ *     do not fit.
  *
  * "setup" asks a few questions. To run it without questions: node app.js setup --yes, with the standard
  * PGHOST/PGPORT/PGDATABASE/PGUSER/PGPASSWORD variables and optionally RER_PUBLIC_URL and RER_REDIS set.
@@ -42,6 +50,12 @@ const readline = require('readline');
 const { spawn, spawnSync } = require('child_process');
 
 const ROOT = __dirname;
+// Where the code comes from when only app.js was uploaded, and the site's public address by default.
+const REPO = process.env.RER_REPO || 'Cooliguy/economy-simulator';
+const BRANCH = process.env.RER_BRANCH || 'claude/awesome-cray-lhxhjb';
+const HOME_URL = 'https://rer.framebound.win';
+// Port given by a hosting panel (Pterodactyl uses SERVER_PORT, most others PORT).
+const HOST_PORT = Number(process.env.PORT || process.env.SERVER_PORT) || 0;
 const isWin = process.platform === 'win32';
 const DIR = {
 	website: path.join(ROOT, 'services', 'Roblox', 'Roblox.Website'),
@@ -206,7 +220,13 @@ const LAUNCHER_DEFAULTS = {
 // The website hands out these ports to running games (GameServerService.GetPreferredPortForGameServer).
 const GAME_PORTS = '53640-53649';
 function loadLauncher() {
-	return fillMissing(exists(FILE.launcher) ? readJson(FILE.launcher) : {}, JSON.parse(JSON.stringify(LAUNCHER_DEFAULTS)));
+	const launcher = fillMissing(exists(FILE.launcher) ? readJson(FILE.launcher) : {}, JSON.parse(JSON.stringify(LAUNCHER_DEFAULTS)));
+	if (HOST_PORT) {
+		// the hosting panel decides the port, and its proxy reaches us from outside
+		launcher.websitePort = HOST_PORT;
+		launcher.listen = '0.0.0.0';
+	}
+	return launcher;
 }
 
 function loadAppSettings() {
@@ -318,7 +338,7 @@ async function writeConfigs({ interactive, hasGo }) {
 		// Public URL players type in their browser.
 		let publicUrl;
 		for (;;) {
-			publicUrl = (await ask(rl, 'Public URL of the site (what players will type in the browser)', process.env.RER_PUBLIC_URL || settings.BaseUrl || 'http://localhost:5000')).replace(/\/+$/, '');
+			publicUrl = (await ask(rl, 'Public URL of the site (what players will type in the browser)', process.env.RER_PUBLIC_URL || (isNew ? HOME_URL : settings.BaseUrl) || HOME_URL)).replace(/\/+$/, '');
 			try {
 				const u = new URL(publicUrl);
 				if (u.protocol === 'http:' || u.protocol === 'https:') break;
@@ -744,17 +764,101 @@ async function setup(flags) {
 
 function help() {
 	const lines = fs.readFileSync(__filename, 'utf8').split('\n');
-	const startI = lines.findIndex((l) => l.includes('node app.js setup'));
+	const startI = lines.findIndex((l) => l.includes('Set up on the first run'));
 	const endI = lines.findIndex((l, i) => i > startI && l.trim() === '*');
 	say(lines.slice(startI, endI).map((l) => l.replace(/^ \* ?/, '')).join('\n'));
 }
 
 // ---------------------------------------------------------------------------------------------------------
+// ---------------------------------------------------------------------------------------------------------
+// Hosting panels: fetch the code, show a "starting up" page, set up on first start
+// ---------------------------------------------------------------------------------------------------------
+function download(url, file, redirects = 5) {
+	return new Promise((resolve, reject) => {
+		require('https').get(url, { headers: { 'user-agent': 'rer-app-js' } }, (res) => {
+			if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location && redirects > 0) {
+				res.resume();
+				return resolve(download(new URL(res.headers.location, url).toString(), file, redirects - 1));
+			}
+			if (res.statusCode !== 200) {
+				res.resume();
+				return reject(new UserError(`Downloading ${url} failed (HTTP ${res.statusCode})`));
+			}
+			const out = fs.createWriteStream(file);
+			res.pipe(out);
+			out.on('finish', () => out.close(resolve));
+			out.on('error', reject);
+		}).on('error', reject);
+	});
+}
+
+/** Only app.js is here: download the rest of the code from GitHub next to it. Existing files are kept. */
+async function fetchCode() {
+	if (exists(path.join(ROOT, 'services', 'Roblox')) && exists(path.join(ROOT, 'services', 'rer-game-server'))) return;
+	step(`Downloading the RE:R code (${REPO}, branch ${BRANCH})`);
+	if (!which('tar')) throw new UserError('"tar" is needed to unpack the code. Install it, or upload the whole repository instead of only app.js.');
+	const archive = path.join(ROOT, '.rer-code.tar.gz');
+	await download(`https://codeload.github.com/${REPO}/tar.gz/refs/heads/${BRANCH}`, archive);
+	// keep files that already exist (this app.js, configs): GNU tar --skip-old-files, otherwise -k
+	const tarArgs = (keep) => ['-xzf', archive, keep, '--strip-components=1', '-C', ROOT];
+	await run('tar', tarArgs(isWin ? '-k' : '--skip-old-files')).catch(() => run('tar', tarArgs('-k'))).catch(() => {
+		/* some tars report kept files as errors; the check below decides */
+	});
+	fs.rmSync(archive, { force: true });
+	if (!exists(path.join(ROOT, 'services', 'Roblox'))) throw new UserError('The code could not be unpacked. Upload the whole repository instead of only app.js.');
+	ok('Code downloaded');
+}
+
+/** While setting up, answer on the site's port so visitors see a message instead of an error. */
+function startupPage(port) {
+	if (!port) return { close() {}, set() {} };
+	let status = 'Setting up';
+	const server = require('http').createServer((_req, res) => {
+		res.writeHead(503, { 'content-type': 'text/html; charset=utf-8', 'retry-after': '60', 'cache-control': 'no-store' });
+		res.end(`<!DOCTYPE html><meta charset="utf-8"><meta http-equiv="refresh" content="30"><title>RE:R is starting</title>` +
+			`<body style="font-family:sans-serif;background:#1b1d22;color:#e8eaee;text-align:center;padding-top:15vh">` +
+			`<h1>Retro Economy: Redux is starting up</h1><p>${status.replace(/[<>&]/g, '')}... this page refreshes by itself.</p></body>`);
+	});
+	server.on('error', () => {}); // port busy: skip the page
+	server.listen(port, '0.0.0.0');
+	return {
+		set(s) { status = s; },
+		close() { return new Promise((r) => server.close(() => r())); },
+	};
+}
+
+/** Plain "node app.js": set up on the first run (no questions when nobody can answer), then start. */
+async function auto(flags) {
+	const page = startupPage(HOST_PORT);
+	try {
+		await fetchCode();
+		if (!exists(FILE.appsettings) || !websiteDll()) {
+			page.set('Installing and building (this takes a few minutes the first time)');
+			if (!process.stdin.isTTY) flags.add('--yes');
+			await setup(flags);
+		}
+		page.set('Starting');
+		const settings = loadAppSettings();
+		if (!(await checkDataServices(settings))) throw new UserError('PostgreSQL and Redis must be running before the site can start (see above).');
+	} catch (e) {
+		if (!HOST_PORT) throw e;
+		// on a hosting panel, keep the page up with the reason instead of crash-looping
+		fail(e.message || String(e));
+		page.set('Setup stopped: ' + (e instanceof UserError ? e.message : 'see the console') + '. Fix it, then restart the server');
+		say(c.yellow('\n  Fix the problem above, then restart the server. The site shows a "starting up" page until then.'));
+		return new Promise(() => {});
+	}
+	await page.close();
+	return start(flags);
+}
+
 async function main() {
-	const [command = 'start', ...rest] = process.argv.slice(2);
+	const [command = 'auto', ...rest] = process.argv.slice(2);
 	const flags = new Set(rest.filter((a) => a.startsWith('--')));
 	const args = rest.filter((a) => !a.startsWith('--'));
+	if (!['help', '--help', '-h', 'auto'].includes(command)) await fetchCode();
 	switch (command) {
+		case 'auto': return auto(flags);
 		case 'setup': return setup(flags);
 		case 'start': return start(flags);
 		case 'status': return status();
