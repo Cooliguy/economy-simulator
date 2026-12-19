@@ -155,4 +155,32 @@ function texture(origin, id) {
 	return textureCache.get(key);
 }
 
-module.exports = { api, join, signIn, signOut, signedInUser, texture, ApiError };
+// Accessory models (hats and the like; staff-approved, see RerAccessory on the website): plain JSON lists with
+// their pictures inside. Kept in memory while the app runs.
+const MAX_ACCESSORY_BYTES = 8 * 1024 * 1024;
+const accessoryCache = new Map(); // origin + id -> Promise<object>
+async function fetchAccessory(origin, id) {
+	const res = await siteSession(origin).fetch(`${origin}/rer/v1/accessories/${id}`, { redirect: 'manual', headers: { accept: 'application/json' } });
+	if (!res.ok) throw new ApiError(`The website answered ${res.status}`, res.status);
+	const type = (res.headers.get('content-type') || '').split(';')[0].trim();
+	if (type !== 'application/json') throw new ApiError('not an accessory', 415);
+	if (Number(res.headers.get('content-length') || 0) > MAX_ACCESSORY_BYTES) throw new ApiError('accessory too large', 413);
+	const text = await res.text();
+	if (text.length > MAX_ACCESSORY_BYTES) throw new ApiError('accessory too large', 413);
+	const model = JSON.parse(text);
+	if (!model || model.format !== 'rer-accessory-1' || !Array.isArray(model.parts)) throw new ApiError('not an accessory', 415);
+	return model;
+}
+function accessory(origin, id) {
+	if (typeof id !== 'string' || !/^[1-9][0-9]{0,17}$/.test(id)) return Promise.reject(new ApiError('bad accessory id', 400));
+	const key = origin + ' ' + id;
+	if (!accessoryCache.has(key)) {
+		if (accessoryCache.size >= 100) accessoryCache.delete(accessoryCache.keys().next().value);
+		const p = fetchAccessory(origin, id);
+		p.catch(() => accessoryCache.delete(key));
+		accessoryCache.set(key, p);
+	}
+	return accessoryCache.get(key);
+}
+
+module.exports = { api, join, signIn, signOut, signedInUser, texture, accessory, ApiError };

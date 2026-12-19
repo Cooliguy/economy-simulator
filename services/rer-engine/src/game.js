@@ -328,6 +328,7 @@ class Game extends EventEmitter {
  */
 const COLOR_KEYS = ['head', 'torso', 'leftArm', 'rightArm', 'leftLeg', 'rightLeg'];
 const PICTURE_KEYS = ['face', 'shirt', 'pants', 'tshirt'];
+const MAX_ACCESSORIES = 10;
 function cleanAppearance(a) {
 	if (!a || typeof a !== 'object') return null;
 	const out = {};
@@ -335,6 +336,11 @@ function cleanAppearance(a) {
 	for (const k of PICTURE_KEYS) {
 		const v = typeof a[k] === 'number' ? String(a[k]) : a[k];
 		if (typeof v === 'string' && /^[1-9][0-9]{0,17}$/.test(v)) out[k] = v;
+	}
+	// worn accessories (hats and the like): item ids, comma-separated
+	if (typeof a.accessories === 'string' && a.accessories.length <= 300) {
+		const ids = [...new Set(a.accessories.split(',').filter((id) => /^[1-9][0-9]{0,17}$/.test(id)))].slice(0, MAX_ACCESSORIES);
+		if (ids.length) out.accessories = ids.join(',');
 	}
 	return Object.keys(out).length ? out : null;
 }

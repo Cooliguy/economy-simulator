@@ -231,6 +231,68 @@ function drawTShirt(g, image) {
 
 const PICTURE_ID = /^[1-9][0-9]{0,17}$/;
 
+// ----- accessories: 3D models from the website (see RerAccessory there) -----
+// Each part is plain lists in character space and body units (feet at the origin, facing -Z), with a colour and
+// at most one picture. They hang on the body, so they move (and fall over) with the character.
+
+const HEX = /^#[0-9a-f]{6}$/;
+const PICTURE_URL = /^data:image\/(png|jpeg);base64,([A-Za-z0-9+/=]+)$/;
+const MAX_ACCESSORY_POINTS = 40000;
+
+function numbers(list, length) {
+	if (!Array.isArray(list) || list.length !== length) return null;
+	const out = new Float32Array(length);
+	for (let i = 0; i < length; i++) {
+		const v = list[i];
+		if (typeof v !== 'number' || !Number.isFinite(v)) return null;
+		out[i] = v;
+	}
+	return out;
+}
+
+/** One checked accessory part as geometry (in studs), or null when the data is not what the website sends. */
+export function accessoryGeometry(p) {
+	if (!p || !Array.isArray(p.position) || p.position.length % 3 !== 0) return null;
+	const count = p.position.length / 3;
+	if (count === 0 || count > MAX_ACCESSORY_POINTS) return null;
+	const position = numbers(p.position, count * 3);
+	const normal = numbers(p.normal, count * 3);
+	if (!position || !normal) return null;
+	if (!Array.isArray(p.index) || p.index.length % 3 !== 0 || p.index.length === 0) return null;
+	const index = new Uint32Array(p.index.length);
+	for (let i = 0; i < p.index.length; i++) {
+		const v = p.index[i];
+		if (!Number.isInteger(v) || v < 0 || v >= count) return null;
+		index[i] = v;
+	}
+	const g = new THREE.BufferGeometry();
+	g.setAttribute('position', new THREE.BufferAttribute(position, 3));
+	g.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
+	if (p.uv != null) {
+		const uv = numbers(p.uv, count * 2);
+		if (uv) g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+	}
+	g.setIndex(new THREE.BufferAttribute(index, 1));
+	g.scale(U, U, U);
+	return g;
+}
+
+async function accessoryPicture(url) {
+	const m = typeof url === 'string' && PICTURE_URL.exec(url);
+	if (!m) return null;
+	const bin = atob(m[2]);
+	const bytes = new Uint8Array(bin.length);
+	for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+	const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/' + m[1] }));
+	const tex = new THREE.Texture(bitmap);
+	tex.flipY = false; // glTF pictures: (0, 0) is the top left
+	tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+	tex.colorSpace = THREE.SRGBColorSpace;
+	tex.anisotropy = 4;
+	tex.needsUpdate = true;
+	return tex;
+}
+
 /** One part of the body, swinging from its joint at (x, y). */
 function part(name, color, x, y, style, map) {
 	const pivot = new THREE.Group();
@@ -271,7 +333,7 @@ export class Character {
 	 * @param {{ name: string, appearance?: object, showName?: boolean, style?: string,
 	 *   loadPicture?: (id: string) => Promise<ImageBitmap> }} opts  loadPicture fetches face and clothing pictures
 	 */
-	constructor({ name, appearance, showName = true, style = getBodyStyle(), loadPicture = null }) {
+	constructor({ name, appearance, showName = true, style = getBodyStyle(), loadPicture = null, loadAccessory = null }) {
 		const c = { ...DEFAULT_COLORS, ...(appearance || {}) };
 		this.root = new THREE.Group();
 		this.body = new THREE.Group(); // tilts when dead
@@ -302,6 +364,18 @@ export class Character {
 			if (typeof id === 'string' && PICTURE_ID.test(id)) ids[k] = id;
 		}
 		if (loadPicture && Object.keys(ids).length) this.dress(ids, loadPicture).catch((e) => console.warn('clothing:', e.message));
+
+		// Accessories (hats and the like) load in the background too.
+		const accessoryIds = appearance && typeof appearance.accessories === 'string'
+			? [...new Set(appearance.accessories.split(',').filter((id) => PICTURE_ID.test(id)))].slice(0, 10)
+			: [];
+		if (loadAccessory) {
+			for (const id of accessoryIds) {
+				loadAccessory(id)
+					.then((model) => this.putOn(model))
+					.catch((e) => console.warn('accessory ' + id + ':', e.message));
+			}
+		}
 
 		if (showName && name) {
 			this.tag = nameTag(name);
@@ -360,6 +434,45 @@ export class Character {
 			this.wear(this.rightLeg, lower, templateGeometry('rightLeg', this.style));
 			this.wear(this.leftLeg, lower, templateGeometry('leftLeg', this.style));
 		}
+	}
+
+	/** Add an accessory model (as the website sends it) to the body. */
+	async putOn(model) {
+		if (this.disposed || !model || !Array.isArray(model.parts)) return;
+		const group = new THREE.Group();
+		for (const p of model.parts.slice(0, 32)) {
+			const geom = accessoryGeometry(p);
+			if (!geom) continue;
+			const opacity = typeof p.opacity === 'number' && Number.isFinite(p.opacity) ? Math.min(1, Math.max(0, p.opacity)) : 1;
+			let map = null;
+			if (p.picture && geom.attributes.uv) {
+				try {
+					map = await accessoryPicture(p.picture);
+				} catch {
+					map = null; // the plain colour
+				}
+			}
+			if (this.disposed) {
+				geom.dispose();
+				if (map) map.dispose();
+				return;
+			}
+			if (map) this.own(map);
+			const material = new THREE.MeshStandardMaterial({
+				color: new THREE.Color(typeof p.color === 'string' && HEX.test(p.color) ? p.color : '#cccccc'),
+				map,
+				roughness: 0.7,
+				side: THREE.DoubleSide,
+				opacity,
+				// see-through parts of a picture are cut out, as the website's pictures do
+				alphaTest: map || opacity < 1 ? 0.5 : 0,
+			});
+			const mesh = new THREE.Mesh(geom, material);
+			mesh.castShadow = true;
+			mesh.userData.ownGeometry = true;
+			group.add(mesh);
+		}
+		if (group.children.length) this.body.add(group);
 	}
 
 	own(texture) {
@@ -422,6 +535,7 @@ export class Character {
 		this.disposed = true;
 		for (const t of this.ownTextures) t.dispose();
 		this.root.traverse((o) => {
+			if (o.userData && o.userData.ownGeometry && o.geometry) o.geometry.dispose();
 			if (!o.material) return;
 			const map = o.material.map;
 			if (map && map !== faceTexture && !this.ownTextures.includes(map)) map.dispose();

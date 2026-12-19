@@ -2,7 +2,7 @@
 // shared engine physics, draws everyone, and shows chat, the player list, health and messages.
 import * as THREE from 'three';
 import { createWorld, makeRenderer, fitToCanvas } from '../common/world.js';
-import { pictureLoader } from '../common/pictures.js';
+import { pictureLoader, accessoryLoader } from '../common/pictures.js';
 import { Character } from '../common/character.js';
 import { el } from '../ui.js';
 import placeLib from 'rer-engine/src/place.js';
@@ -35,6 +35,7 @@ export class GameView {
 		this.disposed = false;
 		this.ping = 0;
 		this.loadPicture = pictureLoader(opts.site);
+		this.loadAccessory = accessoryLoader(opts.site);
 		try {
 			this.buildDom();
 		} catch (e) {
@@ -302,7 +303,7 @@ export class GameView {
 		this.players.set(p.id, { id: p.id, name: p.name, stats: p.stats || {}, health: p.health, maxHealth: p.maxHealth });
 		if (this.me && p.id === this.me.id) return;
 		if (this.remotes.has(p.id)) return;
-		const character = new Character({ name: p.name, appearance: p.appearance, loadPicture: this.loadPicture });
+		const character = new Character({ name: p.name, appearance: p.appearance, loadPicture: this.loadPicture, loadAccessory: this.loadAccessory });
 		character.root.position.set(p.position[0], p.position[1], p.position[2]);
 		this.world.scene.add(character.root);
 		this.remotes.set(p.id, { character, samples: [] });
@@ -325,7 +326,7 @@ export class GameView {
 		const mine = m.players.find((p) => p.id === m.you.id);
 		this.local = { position: mine.position.slice(), velocity: [0, 0, 0], grounded: false };
 		const meInfo = mine;
-		this.character = new Character({ name: meInfo.name, appearance: meInfo.appearance, showName: false, loadPicture: this.loadPicture });
+		this.character = new Character({ name: meInfo.name, appearance: meInfo.appearance, showName: false, loadPicture: this.loadPicture, loadAccessory: this.loadAccessory });
 		this.world.scene.add(this.character.root);
 		this.loading.classList.add('hidden');
 		if (m.you.isCreator) this.addChat(null, 'You made this place: press F9 to see script output.', 'system');

@@ -143,13 +143,16 @@ public class UpdateProductRequest
 public class CreateAssetRequest
 {
     public string name { get; set; } = string.Empty;
-    public string description { get; set; } = string.Empty;
+    public string? description { get; set; }
     public Type assetTypeId { get; set; }
     public Genre genre { get; set; }
     public bool isForSale { get; set; }
     public bool isLimited { get; set; }
     public bool isLimitedUnique { get; set; }
+    /// <summary>Price in Rebux (owner, or staff with SetRobuxPrice).</summary>
     public int? price { get; set; }
+    /// <summary>Price in Tix.</summary>
+    public int? priceTickets { get; set; }
     public int? maxCopies { get; set; }
     public DateTime? offsaleDeadline { get; set; }
     public long? robloxAssetId { get; set; }
@@ -164,7 +167,10 @@ public class CreateClothingRequest
     public Type assetTypeId { get; set; }
     public Genre genre { get; set; }
     public bool isForSale { get; set; }
+    /// <summary>Price in Rebux (owner, or staff with SetRobuxPrice).</summary>
     public int? price { get; set; }
+    /// <summary>Price in Tix.</summary>
+    public int? priceTickets { get; set; }
     public long? robloxAssetId { get; set; }
     public IFormFile? file { get; set; }
 }

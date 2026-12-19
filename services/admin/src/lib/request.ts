@@ -21,7 +21,11 @@ client.interceptors.response.use(undefined, (e) => {
         if (typeof e.response.data === 'string') {
             e.message = e.response.data;
         }else if (typeof e.response.data === 'object') {
-            if (e.response.data.errors && e.response.data.errors.length) {
+            if (e.response.data.errors && !Array.isArray(e.response.data.errors) && typeof e.response.data.errors === 'object') {
+                // ASP.NET form checks: { errors: { field: ["message"] } }
+                const first = Object.values(e.response.data.errors)[0];
+                if (Array.isArray(first) && first.length) e.message = String(first[0]);
+            } else if (e.response.data.errors && e.response.data.errors.length) {
                 let msg = e.response.data.errors[0].message;
                 if (msg === 'Unauthorized') {
                     e.message = 'You do not have the proper permissions to perform this action.';

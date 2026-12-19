@@ -2020,6 +2020,7 @@ Thank you for your understanding,
         if (request.isLimitedUnique) request.isLimited = true;
         if (!Enum.IsDefined(request.assetTypeId))
             throw new StaffException("Bad assetTypeId");
+        await CheckPricingPermissions(request.price, request.isLimited);
         var isPackage = request.assetTypeId == Type.Package;
         var disableRender = isPackage;
         IEnumerable<long>? packageAssetIds = null;
@@ -2070,6 +2071,7 @@ Thank you for your understanding,
         if (request.rbxm != null)
         {
             var fileData = request.rbxm.OpenReadStream();
+            await CheckRerItemFile(fileData, request.assetTypeId);
             // TODO: we should probably be validating audio and image uploads...
             if (request.assetTypeId != Type.Audio && request.assetTypeId != Type.Image)
             {
@@ -2081,7 +2083,7 @@ Thank you for your understanding,
             file = fileData;
         }
 
-        var assetDetails = await services.assets.CreateAsset(request.name, request.description, 1,
+        var assetDetails = await services.assets.CreateAsset(request.name, request.description ?? "", 1,
             CreatorType.User, 1, file, request.assetTypeId, request.genre, ModerationStatus.ReviewApproved,
             DateTime.UtcNow, DateTime.UtcNow, request.robloxAssetId, disableRender);
         if (request.assetTypeId == Type.Package)
@@ -2096,11 +2098,38 @@ Thank you for your understanding,
             services.assets.RenderAsset(assetDetails.assetId, request.assetTypeId);
         }
         // add market data
-        await services.assets.SetItemPrice(assetDetails.assetId, request.price, null);
+        await services.assets.SetItemPrice(assetDetails.assetId, request.price, request.priceTickets);
         await services.assets.UpdateAssetMarketInfo(assetDetails.assetId, request.isForSale, request.isLimited,
             request.isLimitedUnique, request.maxCopies, request.offsaleDeadline);
         // return
         return assetDetails;
+    }
+
+    /// <summary>Rebux prices and limited items are for the owner and staff given those permissions.</summary>
+    private async Task CheckPricingPermissions(int? priceRobux, bool isLimited)
+    {
+        if (StaffFilter.IsOwner(safeUserSession.userId)) return;
+        var permissions = (await services.users.GetStaffPermissions(safeUserSession.userId)).Select(c => c.permission).ToArray();
+        if (priceRobux is > 0 && !permissions.Contains(Access.SetRobuxPrice))
+            throw new StaffException("You do not have permission to price items in Rebux");
+        if (isLimited && !permissions.Contains(Access.MakeItemLimited))
+            throw new StaffException("You do not have permission to make limited items");
+    }
+
+    /// <summary>
+    /// RE:R items: accessories must be RE:R 3D models (.glb), and gear does not exist in RE:R games yet. Gives the
+    /// reason a file is refused; leaves the stream at its start.
+    /// </summary>
+    private static async Task CheckRerItemFile(Stream file, Type assetType)
+    {
+        if (assetType == Type.Gear)
+            throw new StaffException("RE:R games have no gear yet, so gear items can't be made.");
+        if (Roblox.Services.RerAccessory.IsAccessory(assetType))
+        {
+            var problem = await Roblox.Services.AssetsService.CheckAccessoryFile(file);
+            if (problem != null) throw new StaffException(problem);
+        }
+        file.Position = 0;
     }
 
     [HttpPost("asset/create/clothing"), StaffFilter(Access.CreateClothingAsset)]
@@ -2108,6 +2137,7 @@ Thank you for your understanding,
     {
         if (request.file == null)
             throw new StaffException("No file specified");
+        await CheckPricingPermissions(request.price, false);
         
         var buf = request.file.OpenReadStream();
         var ok = await services.assets.ValidateClothing(buf, request.assetTypeId);
@@ -2121,7 +2151,7 @@ Thank you for your understanding,
             null, request.assetTypeId, request.genre, ModerationStatus.ReviewApproved, DateTime.UtcNow,
             DateTime.UtcNow, request.robloxAssetId, false, texture.assetId);
         // add market data
-        await services.assets.SetItemPrice(asset.assetId, request.price, null);
+        await services.assets.SetItemPrice(asset.assetId, request.price, request.priceTickets);
         await services.assets.UpdateAssetMarketInfo(asset.assetId, request.isForSale, false, false,
             null, null);
         return asset;
@@ -2163,7 +2193,12 @@ Thank you for your understanding,
 
         if (canUpload == false) throw new StaffException("Not authorized to modify this item");
         if (info.assetType == Type.Package) throw new StaffException("Cannot create an asset version for this type");
-        var result = await services.assets.CreateAssetVersion(request.assetId, 1, request.rbxm.OpenReadStream());
+        var upload = request.rbxm.OpenReadStream();
+        await CheckRerItemFile(upload, info.assetType);
+        if (info.assetType == Type.Place && !await services.assets.ValidateAssetFile(upload, info.assetType))
+            throw new StaffException("This is not an RE:R place file. Save places from the RE:R app's builder.");
+        upload.Position = 0;
+        var result = await services.assets.CreateAssetVersion(request.assetId, 1, upload);
         services.assets.RenderAsset(request.assetId, info.assetType);
         return result;
     }

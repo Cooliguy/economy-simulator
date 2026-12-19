@@ -353,6 +353,29 @@ public class RerController : ControllerBase
         return File(texture.Value.data, texture.Value.contentType);
     }
 
+    /// <summary>
+    /// An approved accessory's 3D model for the game app to put on characters: plain lists in character space
+    /// (see RerAccessory), pictures inside. Anything else is a 404.
+    /// </summary>
+    [MVC.HttpGet("/rer/v1/accessories/{assetId:long}")]
+    public async Task<MVC.IActionResult> GetAccessory(long assetId)
+    {
+        var model = await services.rerGame.GetApprovedAccessory(assetId);
+        if (model == null) return NotFound();
+        Response.Headers.Add("cache-control", "public, max-age=3600");
+        return File(RerAccessory.ToGameJson(model), "application/json");
+    }
+
+    private static readonly Lazy<byte[]> AccessoryTemplate = new(RerRenderer.AccessoryTemplateGlb);
+
+    /// <summary>The character as a .glb file, to build accessories around (see RerAccessory).</summary>
+    [MVC.HttpGet("/rer/v1/accessory-template.glb")]
+    public MVC.IActionResult GetAccessoryTemplate()
+    {
+        Response.Headers.Add("cache-control", "public, max-age=86400");
+        return File(AccessoryTemplate.Value, "model/gltf-binary", "rer-accessory-template.glb");
+    }
+
     /// <summary>The full place file (scripts included) for the builder.</summary>
     [MVC.HttpGet("/rer/v1/places/{placeId:long}/file")]
     public async Task<MVC.IActionResult> GetPlaceFile(long placeId)

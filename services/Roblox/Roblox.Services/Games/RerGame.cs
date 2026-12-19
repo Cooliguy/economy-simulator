@@ -87,7 +87,52 @@ public class RerGameService : ServiceBase, IService
         {
             Console.WriteLine("[info] no clothing for user {0}: {1}", userId, e.Message);
         }
+        try
+        {
+            var accessories = await GetWornAccessories(userId);
+            if (accessories.Count > 0) result["accessories"] = string.Join(",", accessories);
+        }
+        catch (Exception e)
+        {
+            Console.WriteLine("[info] no accessories for user {0}: {1}", userId, e.Message);
+        }
         return result;
+    }
+
+    public const int MaxWornAccessories = 10;
+
+    /// <summary>
+    /// The accessories (hats and the like) a user wears that staff approved, oldest first. Whether each one has an
+    /// RE:R model is checked when it is drawn; old Roblox items without one are simply left out there.
+    /// </summary>
+    public async Task<List<long>> GetWornAccessories(long userId)
+    {
+        var ids = await db.QueryAsync<long>(
+            @"SELECT a.id FROM user_avatar_asset av
+              INNER JOIN user_asset ua ON ua.user_id = av.user_id AND ua.asset_id = av.asset_id
+              INNER JOIN asset a ON a.id = av.asset_id
+              WHERE av.user_id = :user_id AND a.asset_type = ANY(:types)
+                AND a.moderation_status = :approved AND NOT a.is_18_plus
+              GROUP BY a.id ORDER BY a.id LIMIT :limit",
+            new
+            {
+                user_id = userId,
+                types = RerAccessory.Types.Select(t => (int)t).ToArray(),
+                approved = (int)Models.Assets.ModerationStatus.ReviewApproved,
+                limit = MaxWornAccessories,
+            });
+        return ids.ToList();
+    }
+
+    /// <summary>An approved accessory's model, or null (not an accessory, not approved, or no RE:R model).</summary>
+    public async Task<RerAccessory.Model?> GetApprovedAccessory(long assetId)
+    {
+        var type = await db.QuerySingleOrDefaultAsync<int?>(
+            "SELECT asset_type FROM asset WHERE id = :id AND moderation_status = :approved AND NOT is_18_plus",
+            new { id = assetId, approved = (int)Models.Assets.ModerationStatus.ReviewApproved });
+        if (type == null || !RerAccessory.IsAccessory((Models.Assets.Type)type.Value)) return null;
+        using var assets = ServiceProvider.GetOrCreate<AssetsService>(this);
+        return await assets.GetAccessoryModel(assetId);
     }
 
     private class WornPictureRow
@@ -205,6 +250,15 @@ public class RerGameService : ServiceBase, IService
             look.shirt = await Load("shirt");
             look.pants = await Load("pants");
             look.tshirt = await Load("tshirt");
+            if (appearance.TryGetValue("accessories", out var accessoryIds))
+            {
+                foreach (var idText in accessoryIds.Split(','))
+                {
+                    if (!long.TryParse(idText, out var id)) continue;
+                    var model = await GetApprovedAccessory(id);
+                    if (model != null) look.accessories.Add(model);
+                }
+            }
             return await Task.Run(() => RerRenderer.RenderAvatar(look));
         }
         finally

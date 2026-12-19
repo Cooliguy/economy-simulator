@@ -68,6 +68,10 @@ The app keeps itself up to date: it checks for a new version every 30 minutes, d
   - Anyone can make clothing and other items (UGC) and sell them for Tix.
   - Only the site owner and staff they trust can price items in Rebux or release **Limiteds**.
 
+### 🎩 Accessories
+
+Hats, hair and other accessories are 3D models (.glb from Blender), built around the RE:R character template. Staff make them in `/admin/` → **Create Item**; they show in the catalog, on avatar pictures and on characters in games, and can be sold for Tix or made Limited. See [docs/HOSTING.md](docs/HOSTING.md#accessories-hats-and-the-like).
+
 ### 👕 Faces and clothing
 
 Players make their own look with PNG pictures, on the website under **Develop**:

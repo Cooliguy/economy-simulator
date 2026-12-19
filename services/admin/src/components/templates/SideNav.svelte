@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { link } from "svelte-routing";
-	import { HomeIcon, UsersIcon, BookOpenIcon, PlusCircleIcon, EditIcon, FilePlusIcon, CopyIcon, FolderPlusIcon, RefreshCcwIcon, UploadCloudIcon, CheckSquareIcon, SunriseIcon, FlagIcon,StarIcon, BookIcon, PhoneIcon, ActivityIcon, TabletIcon, TargetIcon, TerminalIcon, GiftIcon, AlertTriangleIcon, MessageSquareIcon } from "svelte-feather-icons";
+	import { HomeIcon, UsersIcon, BookOpenIcon, PlusCircleIcon, EditIcon, FilePlusIcon, RefreshCcwIcon, UploadCloudIcon, CheckSquareIcon, SunriseIcon, FlagIcon,StarIcon, BookIcon, PhoneIcon, ActivityIcon, TabletIcon, TargetIcon, TerminalIcon, GiftIcon, AlertTriangleIcon, MessageSquareIcon } from "svelte-feather-icons";
 
 	import SavedPages, { addPage } from "../../stores/saved-pages";
 	import PageEntry from "../saved-pages/PageEntry.svelte";
@@ -165,7 +165,7 @@
 						</li>
 					{/if}
 				{/each}
-				{#if rank.hasPermission("CreateAsset") || rank.hasPermission("SetAssetProduct") || rank.hasPermission("MigrateAssetFromRoblox") || rank.hasPermission("CreateAssetVersion") || rank.hasPermission("RequestAssetReRender") || rank.hasPermission('CreateBundleCopiedFromRoblox') || rank.hasPermission('CreateAssetCopiedFromRoblox')}
+				{#if rank.hasPermission("CreateAsset") || rank.hasPermission("CreateClothingAsset") || rank.hasPermission("SetAssetProduct") || rank.hasPermission("CreateAssetVersion") || rank.hasPermission("GiveUserItem") || rank.hasPermission("RequestAssetReRender")}
 					<h6 class="sidebar-heading d-flex justify-content-between align-items-center px-3 mt-2 mb-1 text-muted">
 						<span>Catalog</span>
 					</h6>
@@ -175,35 +175,28 @@
 						<a use:link class="nav-link" href="/admin/asset/create"><FilePlusIcon /> Create Item</a>
 					</li>
 				{/if}
-				{#if rank.hasPermission("CreateAssetCopiedFromRoblox")}
+				{#if rank.hasPermission("CreateClothingAsset")}
 					<li class="nav-item ml-4">
-						<a use:link class="nav-link" href="/admin/asset/copy"><CopyIcon /> Copy Asset</a>
+						<a use:link class="nav-link" href="/admin/asset/create/clothing"><FilePlusIcon /> Create Clothing</a>
 					</li>
 				{/if}
-				{#if rank.hasPermission("CreateBundleCopiedFromRoblox")}
-					<li class="nav-item ml-4">
-						<a use:link class="nav-link" href="/admin/bundle/copy"><CopyIcon /> Copy Bundle</a>
-					</li>
-				{/if}
+				
+				
 
 				{#if rank.hasPermission("SetAssetProduct")}
 					<li class="nav-item ml-4">
 						<a use:link class="nav-link" href="/admin/product/update"><EditIcon /> Update Item Product</a>
 					</li>
 				{/if}
-				{#if rank.hasPermission("MigrateAssetFromRoblox")}
-					<li class="nav-item ml-4">
-						<a use:link class="nav-link" href="/admin/asset/create-for-item"><FolderPlusIcon /> Create Item Asset</a>
-					</li>
-				{/if}
+				
 				{#if rank.hasPermission("CreateAssetVersion")}
 					<li class="nav-item ml-4">
-						<a use:link class="nav-link" href="/admin/asset/version/create"><UploadCloudIcon /> Update Item RBXM</a>
+						<a use:link class="nav-link" href="/admin/asset/version/create"><UploadCloudIcon /> Update Item Model</a>
 					</li>
 				{/if}
 				{#if rank.hasPermission("GiveUserItem")}
 					<li class="nav-item ml-4">
-						<a use:link class="nav-link" href="/admin/asset/track"><RefreshCcwIcon /> Tack User Assets</a>
+						<a use:link class="nav-link" href="/admin/asset/track"><RefreshCcwIcon /> Track User Assets</a>
 					</li>
 				{/if}
 				{#if rank.hasPermission("RequestAssetReRender")}

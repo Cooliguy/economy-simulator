@@ -146,6 +146,13 @@ if (!app.requestSingleInstanceLock()) {
 			return { ok: false, message: e.message };
 		}
 	});
+	ipcMain.handle('site:accessory', async (_e, origin, id) => {
+		try {
+			return { ok: true, model: await site.accessory(checkSite(origin), id) };
+		} catch (e) {
+			return { ok: false, message: e.message };
+		}
+	});
 	ipcMain.handle('site:open', async (_e, origin, pagePath) => {
 		const o = checkSite(origin);
 		if (typeof pagePath !== 'string' || !pagePath.startsWith('/')) return;

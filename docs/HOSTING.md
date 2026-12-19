@@ -237,7 +237,8 @@ If you don't want to use `app.js`:
 | **"No game servers are available"** | The game server isn't running (`node app.js status`), or `game-servers.json` points at the wrong address |
 | **The app can't connect to a game** | The game server isn't running (`node app.js status`). With `GameConnection` set to `direct`: ports 53640–53649 are closed, or the game host is behind Cloudflare's orange cloud |
 | **The website is down but other things run** | Check `logs/website.log`. A secret is often missing or still says `CHANGE_ME` |
-| **Hat or gear pictures don't render** | Avatars, faces, clothing and game pictures are drawn by the website itself. 3D items (hats, gear) would need the old render service, which isn't included |
+| **Games won't start ("Cannot start game server")** | The game server must reach the website on its current port. `node app.js start` sets this each time; look for `game server reaches the website at …` in the output |
+| **A hat or accessory doesn't show** | Only RE:R models (.glb, see below) are drawn. Old Roblox hats and gear have no RE:R model. Gear can't be made yet |
 
 ## Changing an account's user id
 
@@ -255,6 +256,19 @@ The owner always has full access to `/admin/`. To give another account access:
 
 - **In the browser (owner only):** open `/admin/`, find the user, open them, and under *Quick Config* press **Full Admin** or **Moderator**. Single permissions can be added or removed there too.
 - **With a console:** `node app.js staff <name> admin` (everything except handing out permissions, which stays with the owner), `node app.js staff <name> mod` (moderation: bans, reports, appeals, item and text review), or `node app.js staff <name> none` to take access away. `node app.js staff <name>` shows what an account has. This works while the site runs; no restart.
+
+## Accessories (hats and the like)
+
+Accessories are 3D models you make yourself. Staff with *Create Item* make them in `/admin/` → **Create Item**:
+
+1. Download the **accessory template** (linked on that page, or `/rer/v1/accessory-template.glb`) and open it in Blender. It is the RE:R character: one unit is one body unit, the feet stand at the middle, the character faces front.
+2. Model the hat (hair, wings, …) where it should sit on the character. Give it colours, and at most one picture per material.
+3. Delete the template character, then **File → Export → glTF 2.0** with *Format: glTF Binary (.glb)*. Leave compression (Draco) off.
+4. On Create Item choose the type (Hat, Hair, Face, Neck, Shoulder, Front, Back or Waist accessory), upload the .glb, set a Tix price, and press **Create Asset**.
+
+Limits: 20,000 triangles, 4 MB, pictures up to 1024 × 1024 (PNG or JPEG, inside the file), and it must stay near the character. The website draws the catalog picture and avatar pictures from the model, and the RE:R app puts it on the character in games (it moves with the body). **Update Item Model** uploads a new version of an accessory.
+
+The Roblox copying pages (*Copy Asset*, *Copy Bundle*, *Create Item Asset*) are not in the menu: RE:R does not copy items from Roblox.
 
 ## Behind Cloudflare
 

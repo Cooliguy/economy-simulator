@@ -7,8 +7,9 @@
 	let disabled = false;
 	let errorMessage: string | undefined;
 	import * as rank from "../stores/rank";
+	import Permission from "../components/Permission.svelte";
 	rank.promise.then(() => {
-		if (!rank.is("admin")) {
+		if (!rank.hasPermission("CreateClothingAsset")) {
 			errorMessage = "You must have the administrator permission to do this.";
 		}
 	});
@@ -62,9 +63,15 @@
 			<h3>Economy</h3>
 			<div class="row">
 				<div class="col-4">
-					<label for="name">Price (Optional)</label>
-					<input type="text" class="form-control" id="price" {disabled} />
+					<label for="price-tix">Tix price (optional)</label>
+					<input type="text" class="form-control" id="price-tix" {disabled} />
 				</div>
+				<Permission p="SetRobuxPrice">
+					<div class="col-4">
+						<label for="price">Rebux price (optional)</label>
+						<input type="text" class="form-control" id="price" {disabled} />
+					</div>
+				</Permission>
 				<div class="col-2 mt-4">
 					<label for="is_for_sale">For Sale: </label>
 					<input type="checkbox" class="form-check-input" id="is_for_sale" />
@@ -85,7 +92,9 @@
 					bodyFormData.append("description", document.getElementById("description").value);
 					bodyFormData.append("type", document.getElementById("assettype").value);
 					bodyFormData.append("genre", document.getElementById("assetgenre").value);
-					bodyFormData.append("price", document.getElementById("price").value);
+					const value = (id) => (document.getElementById(id) ? document.getElementById(id).value : "");
+					if (value("price")) bodyFormData.append("price", value("price"));
+					if (value("price-tix")) bodyFormData.append("priceTickets", value("price-tix"));
 					bodyFormData.append("isForSale", document.getElementById("is_for_sale").checked ? "true" : "false");
 					bodyFormData.append("texture", document.getElementById("texture").files[0]);
 					disabled = true;

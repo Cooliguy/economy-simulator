@@ -234,6 +234,16 @@ public class AssetsService : ServiceBase, IService
             if (problem != null) Writer.Info(LogGroup.AssetValidation, "place rejected: {0}", problem);
             return problem == null;
         }
+        if (RerAccessory.IsAccessory(assetType))
+        {
+            // Accessories are RE:R 3D models (.glb). CheckAccessoryFile gives the reason when one is refused.
+            return await CheckAccessoryFile(file) == null;
+        }
+        if (assetType == Type.Gear)
+        {
+            Writer.Info(LogGroup.AssetValidation, "gear rejected: RE:R games have no gear yet");
+            return false;
+        }
         try
         {
             var s = new StreamContent(file);
@@ -259,6 +269,92 @@ public class AssetsService : ServiceBase, IService
         }
 
         return false;
+    }
+
+    /// <summary>Why an uploaded accessory model can't be used, in words for the uploader; null when it is fine.</summary>
+    public static async Task<string?> CheckAccessoryFile(Stream file)
+    {
+        var data = await ReadLimited(file, RerAccessory.MaxFileBytes);
+        if (data == null) return $"The model file is too large (the limit is {RerAccessory.MaxFileBytes / 1024 / 1024} MB).";
+        try
+        {
+            RerAccessory.Read(data);
+            return null;
+        }
+        catch (RerAccessory.BadModelException e)
+        {
+            return e.Message;
+        }
+        catch (Exception e)
+        {
+            Writer.Info(LogGroup.AssetValidation, "accessory model could not be read: {0}", e.Message);
+            return "The model file can't be read. Export it from Blender as glTF Binary (.glb).";
+        }
+    }
+
+    private static async Task<byte[]?> ReadLimited(Stream stream, int limit)
+    {
+        using var buffer = new MemoryStream();
+        var chunk = new byte[81920];
+        int read;
+        while ((read = await stream.ReadAsync(chunk)) > 0)
+        {
+            if (buffer.Length + read > limit) return null;
+            buffer.Write(chunk, 0, read);
+        }
+        return buffer.ToArray();
+    }
+
+    private static readonly Dictionary<long, RerAccessory.Model?> AccessoryCache = new();
+    private static readonly object AccessoryCacheLock = new();
+
+    /// <summary>
+    /// An accessory's 3D model (its newest version), or null when the item has none RE:R can read (for example an
+    /// old Roblox item). Read models are kept in memory by version.
+    /// </summary>
+    public async Task<RerAccessory.Model?> GetAccessoryModel(long assetId)
+    {
+        Dto.Assets.AssetVersionEntry version;
+        try
+        {
+            version = await GetLatestAssetVersion(assetId);
+        }
+        catch (RecordNotFoundException)
+        {
+            return null;
+        }
+        if (string.IsNullOrEmpty(version.contentUrl)) return null;
+        lock (AccessoryCacheLock)
+        {
+            if (AccessoryCache.TryGetValue(version.assetVersionId, out var known)) return known;
+        }
+        RerAccessory.Model? model = null;
+        try
+        {
+            await using var content = await GetAssetContent(version.contentUrl);
+            var data = await ReadLimited(content, RerAccessory.MaxFileBytes);
+            if (data != null && RerAccessory.LooksLikeGlb(data)) model = RerAccessory.Read(data);
+        }
+        catch (Exception e)
+        {
+            Writer.Info(LogGroup.AssetRender, "no RE:R model for accessory {0}: {1}", assetId, e.Message);
+        }
+        lock (AccessoryCacheLock)
+        {
+            if (AccessoryCache.Count > 500) AccessoryCache.Clear();
+            AccessoryCache[version.assetVersionId] = model;
+        }
+        return model;
+    }
+
+    /// <summary>An accessory's catalog picture, drawn from its model.</summary>
+    private async Task CreateAccessoryThumbnail(long assetId)
+    {
+        var model = await GetAccessoryModel(assetId) ?? throw new Exception("accessory " + assetId + " has no RE:R model");
+        var png = await Task.Run(() => RerRenderer.RenderAccessory(model));
+        var latest = await GetLatestAssetVersion(assetId);
+        var key = await UploadAssetContent(new MemoryStream(png), Configuration.ThumbnailsDirectory, "png");
+        await InsertOrReplaceThumbnail(assetId, latest.assetVersionId, key, ModerationStatus.ReviewApproved);
     }
 
     public async Task<Imager?> ValidateImage(Stream content)
@@ -795,7 +891,6 @@ public class AssetsService : ServiceBase, IService
                 thumbRequests.Add(CreateMeshThumbnail(assetId, cancellationToken));
                 break;
             case Type.Hat:
-            case Type.Gear:
             case Type.HairAccessory:
             case Type.NeckAccessory:
             case Type.ShoulderAccessory:
@@ -803,6 +898,10 @@ public class AssetsService : ServiceBase, IService
             case Type.FrontAccessory:
             case Type.FaceAccessory:
             case Type.WaistAccessory:
+                // RE:R accessories are drawn from their 3D model
+                thumbRequests.Add(CreateAccessoryThumbnail(assetId));
+                break;
+            case Type.Gear:
                 thumbRequests.Add(CreateAssetThumbnail(assetId, cancellationToken));
                 break;
             default:

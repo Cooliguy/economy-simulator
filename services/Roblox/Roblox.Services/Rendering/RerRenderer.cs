@@ -77,6 +77,8 @@ public static class RerRenderer
     {
         public Dictionary<string, string> colors = new(); // head, torso, leftArm, rightArm, leftLeg, rightLeg: #rrggbb
         public Image<Rgba32>? face, shirt, pants, tshirt;
+        /// <summary>Worn accessories (hats and the like), already read from their .glb files.</summary>
+        public List<RerAccessory.Model> accessories = new();
     }
 
     /// <summary>The full-body picture (420 x 420) and the headshot (150 x 150), as PNG bytes.</summary>
@@ -87,13 +89,99 @@ public static class RerRenderer
         {
             var cam = Camera(yawDegrees: 22, pitchDegrees: 12);
             var thumb = RasterAvatar(pieces, cam, 420, MeshBounds(pieces, cam, 0.06f));
-            var headshot = RasterAvatar(pieces, cam, 150, MeshBounds(pieces.Where(p => p.isHead), cam, 0.12f));
+            // the headshot frames the head and what is worn on it (hats, hair: accessories whose middle is up at the head)
+            var onHead = pieces.Where(p => p.isHead || (p.accessory && (p.model.min.Y + p.model.max.Y) / 2 >= 4));
+            var headshot = RasterAvatar(pieces, cam, 150, MeshBounds(onHead, cam, 0.12f));
             return (thumb, headshot);
         }
         finally
         {
-            foreach (var t in pieces.Select(p => p.template).Where(t => t != null).Distinct()) t!.Dispose();
+            DisposePictures(pieces);
         }
+    }
+
+    private static void DisposePictures(List<Piece> pieces)
+    {
+        foreach (var t in pieces.Select(p => p.template).Where(t => t != null).Distinct()) t!.Dispose();
+        foreach (var t in pieces.Select(p => p.picture).Where(t => t != null).Distinct()) t!.Dispose();
+    }
+
+    /// <summary>An accessory's catalog picture (420 x 420 PNG): the model alone, seen like the avatar pictures.</summary>
+    public static byte[] RenderAccessory(RerAccessory.Model model)
+    {
+        var pieces = AccessoryPieces(model);
+        try
+        {
+            var cam = Camera(yawDegrees: 22, pitchDegrees: 12);
+            return RasterAvatar(pieces, cam, 420, MeshBounds(pieces, cam, 0.1f));
+        }
+        finally
+        {
+            DisposePictures(pieces);
+        }
+    }
+
+    private static List<Piece> AccessoryPieces(RerAccessory.Model model)
+    {
+        var result = new List<Piece>();
+        foreach (var part in model.parts)
+        {
+            Image<Rgba32>? picture = null;
+            if (part.picture != null && part.uv != null)
+            {
+                try
+                {
+                    picture = Image.Load<Rgba32>(part.picture);
+                }
+                catch (Exception)
+                {
+                    picture = null; // checked on upload; draw the plain colour if it fails now
+                }
+            }
+            var model3 = new ModelPart
+            {
+                position = part.position, normal = part.normal, uv = picture != null ? part.uv : null, index = part.index,
+            };
+            model3.min = model3.position.Aggregate(new Vector3(float.MaxValue), Vector3.Min);
+            model3.max = model3.position.Aggregate(new Vector3(float.MinValue), Vector3.Max);
+            result.Add(new Piece
+            {
+                model = model3, offset = Vector3.Zero, color = new Vector3(part.color.X, part.color.Y, part.color.Z),
+                accessory = true, picture = picture, opacity = part.color.W,
+            });
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// The accessory template: the character as a .glb file in accessory space (body units, feet at the origin,
+    /// facing +Z, glTF's front), to build accessories around in Blender.
+    /// </summary>
+    public static byte[] AccessoryTemplateGlb()
+    {
+        var m = Model.Value;
+        var parts = new (string name, string part, Vector3 joint, Vector4 color)[]
+        {
+            ("Head", "head", new Vector3(0, 4, 0), new Vector4(0.89f, 0.58f, 0.33f, 1)),
+            ("Torso", "torso", new Vector3(0, 2, 0), new Vector4(0.05f, 0.21f, 0.69f, 1)),
+            ("RightArm", "rightArm", new Vector3(1.5f, 4, 0), new Vector4(0.89f, 0.58f, 0.33f, 1)),
+            ("LeftArm", "leftArm", new Vector3(-1.5f, 4, 0), new Vector4(0.89f, 0.58f, 0.33f, 1)),
+            ("RightLeg", "rightLeg", new Vector3(0.5f, 2, 0), new Vector4(0.03f, 0.05f, 0.1f, 1)),
+            ("LeftLeg", "leftLeg", new Vector3(-0.5f, 2, 0), new Vector4(0.03f, 0.05f, 0.1f, 1)),
+        };
+        return RerAccessory.WriteGlb(parts.Select(p =>
+        {
+            var mp = m[p.part];
+            // character space faces -Z; glTF's front is +Z: a half turn around Y
+            return new RerAccessory.GlbMesh
+            {
+                name = p.name,
+                position = mp.position.Select(v => v + p.joint).Select(v => new Vector3(-v.X, v.Y, -v.Z)).ToArray(),
+                normal = mp.normal.Select(v => new Vector3(-v.X, v.Y, -v.Z)).ToArray(),
+                index = mp.index,
+                color = p.color,
+            };
+        }));
     }
 
     // ----- the character model: the same mesh the game app draws (services/rer-client, from r6_rigged.fbx) -----
@@ -155,6 +243,9 @@ public static class RerRenderer
         public Dictionary<string, int[]>? panels;
         public bool isHead;
         public Func<float, float, Vector4?>? face; // head: picture coordinates (u, v) -> colour with alpha
+        public bool accessory; // drawn from both sides; colour = picture x colour
+        public Image<Rgba32>? picture;
+        public float opacity = 1;
     }
 
     private static List<Piece> BuildCharacter(AvatarLook look)
@@ -190,6 +281,7 @@ public static class RerRenderer
         var m = Model.Value;
         var faceImage = look.face;
         // Joints as in the game app: hips at 2, shoulders at 4; the figure faces -Z, its left side is at -X.
+        var accessories = look.accessories.SelectMany(AccessoryPieces);
         return new List<Piece>
         {
             new() { model = m["torso"], offset = new Vector3(0, 2, 0), color = torso, template = upper, panels = TorsoPanels },
@@ -202,7 +294,7 @@ public static class RerRenderer
                 model = m["head"], offset = new Vector3(0, 4, 0), color = head, isHead = true,
                 face = faceImage != null ? (u, v) => Sample(faceImage, u, v) : DefaultFace,
             },
-        };
+        }.Concat(accessories).ToList();
     }
 
     private static (Vector2 min, Vector2 max) MeshBounds(IEnumerable<Piece> pieces, Cam cam, float margin)
@@ -254,7 +346,8 @@ public static class RerRenderer
                 if (MathF.Abs(area) < 1e-6f) continue;
                 // which side of the part this triangle faces (for the clothing template), as the game app decides
                 var geo = Vector3.Cross(m.position[i1] - m.position[i0], m.position[i2] - m.position[i0]);
-                if (Vector3.Dot(geo, cam.forward) > 0) continue; // facing away
+                var backSide = Vector3.Dot(geo, cam.forward) > 0;
+                if (backSide && !piece.accessory) continue; // facing away (accessories show both sides, like in the game)
                 var side = SideOf(geo);
                 int x0 = Math.Max(0, (int)MathF.Floor(Math.Min(a.X, Math.Min(b.X, c.X))));
                 int x1 = Math.Min(n - 1, (int)MathF.Ceiling(Math.Max(a.X, Math.Max(b.X, c.X))));
@@ -271,10 +364,23 @@ public static class RerRenderer
                     var z = w0 * a.Z + w1 * b.Z + w2 * c.Z;
                     var k = py * n + px;
                     if (z >= depth[k]) continue;
+                    var colour = piece.color;
+                    if (piece.accessory)
+                    {
+                        var alpha = piece.opacity;
+                        if (piece.picture != null && m.uv != null)
+                        {
+                            var uv = w0 * m.uv[i0] + w1 * m.uv[i1] + w2 * m.uv[i2];
+                            var tex = Sample(piece.picture, uv.X - MathF.Floor(uv.X), uv.Y - MathF.Floor(uv.Y)) ?? Vector4.One;
+                            colour *= new Vector3(tex.X, tex.Y, tex.Z);
+                            alpha *= tex.W;
+                        }
+                        if (alpha < 0.5f) continue; // see-through parts of a picture (hair strands, lace): cut out, as in the game
+                    }
                     depth[k] = z;
                     var local = w0 * m.position[i0] + w1 * m.position[i1] + w2 * m.position[i2];
                     var normal = Vector3.Normalize(w0 * m.normal[i0] + w1 * m.normal[i1] + w2 * m.normal[i2]);
-                    var colour = piece.color;
+                    if (backSide) normal = -normal;
                     if (piece.template != null && piece.panels != null)
                         colour = TemplateColour(piece, side, local);
                     if (piece.isHead && m.uv != null && piece.face != null)
