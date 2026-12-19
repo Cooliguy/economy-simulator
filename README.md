@@ -70,7 +70,7 @@ The app keeps itself up to date: it checks for a new version every 30 minutes, d
 
 ### 🎩 Accessories
 
-Hats, hair and other accessories are 3D models (.glb from Blender), built around the RE:R character template. Staff make them in `/admin/` → **Create Item**; they show in the catalog, on avatar pictures and on characters in games, and can be sold for Tix or made Limited. See [docs/HOSTING.md](docs/HOSTING.md#accessories-hats-and-the-like).
+Hats, hair and other accessories are 3D models (.glb from Blender), built around the RE:R character template. Staff make them in `/admin/` → **Create Item**; they show in the catalog, on avatar pictures and on characters in games, and can be sold for Tix or made Limited. Your own Roblox accessories and clothing can be brought over with **Copy My Roblox Item**. See [docs/HOSTING.md](docs/HOSTING.md#accessories-hats-and-the-like).
 
 ### 👕 Faces and clothing
 

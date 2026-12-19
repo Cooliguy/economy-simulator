@@ -269,7 +269,17 @@ Accessories are 3D models you make yourself. Staff with *Create Item* make them 
 
 Limits: 20,000 triangles, 4 MB, pictures up to 1024 × 1024 (PNG or JPEG, inside the file), and it must stay near the character. The website draws the catalog picture and avatar pictures from the model, and the RE:R app puts it on the character in games (it moves with the body). **Update Item Model** uploads a new version of an accessory.
 
-The Roblox copying pages (*Copy Asset*, *Copy Bundle*, *Create Item Asset*) are not in the menu: RE:R does not copy items from Roblox.
+### Copying your own Roblox items
+
+`/admin/` → **Copy My Roblox Item** brings items you made on Roblox over as RE:R items: accessories become RE:R 3D models (placed where Roblox's R6 character wears them), shirts, pants and t-shirts keep their picture. It only copies items made by the Roblox accounts the site owner sets at the top of that page:
+
+1. **Roblox creators**: `user:123456` (the number in your roblox.com/users/…/profile link) and/or `group:456` for items made in a group. Only the owner can change this list.
+2. **Open Cloud API key**: Roblox only gives item files to signed-in requests. Make a key at create.roblox.com → Open Cloud → API Keys on the account that made the items, with the *Legacy Assets* read permission, and paste it there. It is kept in the database and never shown again.
+3. Paste the item's Roblox link, set a Tix price and press **Copy**. Staff need the *CreateAssetCopiedFromRoblox* permission to use the page.
+
+Newer Roblox meshes can be Draco-compressed, which RE:R can't read; the page then says so. For those, insert the accessory in Roblox Studio, right-click → **Export Selection** (.obj), open it in Blender, export a .glb and use **Create Item**.
+
+*Copy Asset* and *Copy Bundle* (the original pages, for any Roblox item) are in the menu too; they make Roblox-format files, which RE:R games can't show as accessories.
 
 ## Behind Cloudflare
 

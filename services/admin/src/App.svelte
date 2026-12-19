@@ -22,6 +22,7 @@
 	import AssetReRender from "./pages/AssetReRender.svelte";
 	import UpdateAssetProduct from "./pages/UpdateAssetProduct.svelte";
 	import CreateClothing from "./pages/CreateClothing.svelte";
+	import CopyMyRobloxItem from "./pages/CopyMyRobloxItem.svelte";
 	import CopyRobloxClothing from "./pages/CopyRobloxClothing.svelte";
 	import AssetApproval from "./pages/AssetApproval.svelte";
 	import ManageUsernames from "./pages/ManageUsernames.svelte";
@@ -132,6 +133,9 @@ import ModerationQueue from "./pages/ModerationQueue.svelte";
 		</Route>
 		<Route path="/admin/asset/create/clothing">
 			<CreateClothing />
+		</Route>
+		<Route path="/admin/asset/copy-mine">
+			<CopyMyRobloxItem />
 		</Route>
 		<Route path="/admin/asset/copy">
 			<CopyRobloxClothing />

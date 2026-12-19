@@ -175,6 +175,27 @@ public class CreateClothingRequest
     public IFormFile? file { get; set; }
 }
 
+/// <summary>Copy My Roblox Item: one of the creator's own Roblox items.</summary>
+public class ImportOwnRobloxItemRequest
+{
+    /// <summary>The item's Roblox link or id.</summary>
+    public string item { get; set; } = string.Empty;
+    public bool isForSale { get; set; }
+    public int? price { get; set; }
+    public int? priceTickets { get; set; }
+    /// <summary>Make it again even if it was already brought over.</summary>
+    public bool force { get; set; }
+}
+
+/// <summary>The owner's settings for Copy My Roblox Item.</summary>
+public class RobloxImportSettingsRequest
+{
+    /// <summary>The Roblox accounts whose items may be copied, like "user:123, group:456".</summary>
+    public string creators { get; set; } = string.Empty;
+    /// <summary>A new Open Cloud API key; null keeps the saved one, "" removes it.</summary>
+    public string? apiKey { get; set; }
+}
+
 public class MigrateItemRequest
 {
     public long assetId { get; set; }

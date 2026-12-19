@@ -2014,6 +2014,173 @@ Thank you for your understanding,
         };
     }
 
+    // ----- Copy My Roblox Item: bringing a creator's own Roblox items over as RE:R items -----
+
+    private const string RobloxCreatorsKey = "roblox_import_creators";
+    private const string RobloxApiKeyKey = "roblox_import_api_key";
+
+    private async Task<string?> GetRerSetting(string key) =>
+        await db.QuerySingleOrDefaultAsync<string?>("SELECT value FROM rer_setting WHERE key = :key", new { key });
+
+    private async Task SetRerSetting(string key, string? value)
+    {
+        if (string.IsNullOrEmpty(value))
+            await db.ExecuteAsync("DELETE FROM rer_setting WHERE key = :key", new { key });
+        else
+            await db.ExecuteAsync(
+                "INSERT INTO rer_setting (key, value, updated_at) VALUES (:key, :value, now()) ON CONFLICT (key) DO UPDATE SET value = :value, updated_at = now()",
+                new { key, value });
+    }
+
+    /// <summary>"user:1, group:2" as (type, id) pairs; throws on anything else.</summary>
+    private static List<(string type, long id)> ParseRobloxCreators(string? text)
+    {
+        var result = new List<(string type, long id)>();
+        foreach (var raw in (text ?? "").Split(new[] { ',', ' ', '\n', ';' }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var m = Regex.Match(raw.Trim(), @"^(?:(user|group):)?(\d{1,19})$", RegexOptions.IgnoreCase);
+            if (!m.Success || !long.TryParse(m.Groups[2].Value, out var id) || id <= 0)
+                throw new StaffException($"\"{raw}\" is not a Roblox creator. Write user:123 (a Roblox user id) or group:456 (a group id).");
+            var type = m.Groups[1].Success ? m.Groups[1].Value.ToLowerInvariant() : "user";
+            if (!result.Contains((type, id))) result.Add((type, id));
+        }
+        if (result.Count > 20) throw new StaffException("At most 20 Roblox creators.");
+        return result;
+    }
+
+    private static string FormatRobloxCreators(IEnumerable<(string type, long id)> list) =>
+        string.Join(", ", list.Select(c => c.type + ":" + c.id));
+
+    [HttpGet("roblox-import/settings"), StaffFilter(Access.CreateAssetCopiedFromRoblox)]
+    public async Task<dynamic> GetRobloxImportSettings()
+    {
+        return new
+        {
+            creators = await GetRerSetting(RobloxCreatorsKey) ?? "",
+            hasApiKey = !string.IsNullOrEmpty(await GetRerSetting(RobloxApiKeyKey)),
+            canEdit = StaffFilter.IsOwner(safeUserSession.userId),
+        };
+    }
+
+    [HttpPost("roblox-import/settings"), StaffFilter(Access.CreateAssetCopiedFromRoblox)]
+    public async Task<dynamic> SetRobloxImportSettings([Required, FromBody] RobloxImportSettingsRequest request)
+    {
+        // which Roblox accounts count as "mine" is the site owner's choice alone
+        if (!StaffFilter.IsOwner(safeUserSession.userId))
+            throw new StaffException("Only the site owner can change these settings.");
+        var creators = ParseRobloxCreators(request.creators);
+        await SetRerSetting(RobloxCreatorsKey, FormatRobloxCreators(creators));
+        if (request.apiKey != null)
+        {
+            var key = request.apiKey.Trim();
+            if (key.Length > 4096 || key.Any(char.IsControl)) throw new StaffException("That doesn't look like an API key.");
+            await SetRerSetting(RobloxApiKeyKey, key);
+        }
+        return await GetRobloxImportSettings();
+    }
+
+    [HttpPost("roblox-import/item"), StaffFilter(Access.CreateAssetCopiedFromRoblox)]
+    public async Task<dynamic> ImportOwnRobloxItem([Required, FromBody] ImportOwnRobloxItemRequest request)
+    {
+        var idMatch = Regex.Match(request.item ?? "", @"(?:/(?:catalog|library|item|marketplace/asset|asset)/|[?&]id=|^\s*)(\d{1,19})");
+        if (!idMatch.Success || !long.TryParse(idMatch.Groups[1].Value, out var robloxId) || robloxId <= 0)
+            throw new StaffException("Paste the item's Roblox link (like https://www.roblox.com/catalog/123/Name) or its id.");
+        await CheckPricingPermissions(request.price, false);
+
+        var creators = ParseRobloxCreators(await GetRerSetting(RobloxCreatorsKey));
+        if (creators.Count == 0)
+            throw new StaffException("No Roblox creator is set yet. The site owner sets theirs at the top of this page.");
+        var apiKey = await GetRerSetting(RobloxApiKeyKey);
+
+        if (!request.force)
+        {
+            try
+            {
+                var existing = await services.assets.GetAssetIdFromRobloxAssetId(robloxId);
+                throw new StaffException($"This item was already brought over: AssetID={existing}. Tick \"Make it again\" to make another copy.");
+            }
+            catch (RecordNotFoundException)
+            {
+                // not brought over yet
+            }
+        }
+
+        Roblox.Libraries.RobloxApi.RobloxAssetDetails details;
+        try
+        {
+            details = await services.robloxApi.GetAssetDetails(robloxId);
+        }
+        catch (Roblox.Libraries.RobloxApi.RobloxDownloadException e)
+        {
+            throw new StaffException(e.Message);
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
+        {
+            throw new StaffException("This server couldn't reach Roblox. Try again in a minute.");
+        }
+        var creatorType = (details.Creator!.CreatorType ?? "").ToLowerInvariant();
+        if (!creators.Contains((creatorType, details.Creator.CreatorTargetId)))
+            throw new StaffException($"This item was made by {details.Creator.Name} ({creatorType}:{details.Creator.CreatorTargetId}), " +
+                                     "not by a Roblox creator set on this page. Only your own Roblox items can be copied.");
+
+        var type = (Type)details.AssetTypeId;
+        var isClothing = type is Type.Shirt or Type.Pants or Type.TeeShirt;
+        if (!isClothing && !Roblox.Services.RerAccessory.IsAccessory(type))
+            throw new StaffException("Only accessories (hats, hair and the like), shirts, pants and t-shirts can be copied. This item is a " + type + ".");
+        var name = string.IsNullOrWhiteSpace(details.Name) ? "Roblox item " + robloxId : details.Name.Trim();
+        if (name.Length > 100) name = name.Substring(0, 100);
+        var description = details.Description ?? "";
+        if (description.Length > 1000) description = description.Substring(0, 1000);
+
+        await CopyItemFloodCheck();
+        Task<byte[]> Download(long id, int maxBytes) => services.robloxApi.DownloadAsset(id, apiKey, maxBytes);
+        CreateResponse asset;
+        try
+        {
+            var model = await Download(robloxId, 4 * 1024 * 1024);
+            if (isClothing)
+            {
+                var templateId = Roblox.Services.RobloxItemConverter.ClothingTemplateId(model);
+                var picture = new MemoryStream(await Download(templateId, 8 * 1024 * 1024));
+                if (await services.assets.ValidateClothing(picture, type) == null)
+                    throw new StaffException(type == Type.TeeShirt
+                        ? "The t-shirt's picture isn't a PNG or JPEG of at most 2048 x 2048."
+                        : "The clothing's template isn't a 585 x 559 PNG or JPEG.");
+                picture.Position = 0;
+                var texture = await services.assets.CreateAsset(name, $"{type} Image", 1, CreatorType.User, 1, picture, Type.Image,
+                    Genre.All, ModerationStatus.ReviewApproved, DateTime.UtcNow, DateTime.UtcNow);
+                asset = await services.assets.CreateAsset(name, description, 1, CreatorType.User, 1, null, type, Genre.All,
+                    ModerationStatus.ReviewApproved, DateTime.UtcNow, DateTime.UtcNow, robloxId, false, texture.assetId);
+            }
+            else
+            {
+                var glb = await Roblox.Services.RobloxItemConverter.AccessoryToGlb(model, id => Download(id, 16 * 1024 * 1024));
+                var file = new MemoryStream(glb);
+                await CheckRerItemFile(file, type);
+                asset = await services.assets.CreateAsset(name, description, 1, CreatorType.User, 1, file, type, Genre.All,
+                    ModerationStatus.ReviewApproved, DateTime.UtcNow, DateTime.UtcNow, robloxId);
+            }
+        }
+        catch (Roblox.Libraries.RobloxApi.RobloxDownloadException e)
+        {
+            throw new StaffException(e.Message);
+        }
+        catch (Roblox.Services.RerAccessory.BadModelException e)
+        {
+            throw new StaffException(e.Message);
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
+        {
+            throw new StaffException("Downloading the item from Roblox failed. Try again in a minute.");
+        }
+
+        await services.assets.SetItemPrice(asset.assetId, request.price, request.priceTickets);
+        await services.assets.UpdateAssetMarketInfo(asset.assetId, request.isForSale, false, false, null, null);
+        await db.ExecuteAsync("INSERT INTO moderation_migrate_asset(asset_id, roblox_asset_id, actor_id) VALUES (@assetId, @robloxAssetId, @actorId)",
+            new { assetId = asset.assetId, robloxAssetId = robloxId, actorId = safeUserSession.userId });
+        return new { assetId = asset.assetId, name, type = type.ToString() };
+    }
+
     [HttpPost("asset/create"), StaffFilter(Access.CreateAsset)]
     public async Task<dynamic> CreateAsset([Required, FromForm] CreateAssetRequest request)
     {
