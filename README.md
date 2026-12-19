@@ -170,7 +170,7 @@ Everything else is in the **[full hosting guide](docs/HOSTING.md)**: manual setu
 ┌──────────────┐   https (pages, login)   ┌──────────────────────────────┐
 │  Browser     │ ───────────────────────▶ │  Website (ASP.NET + Next.js) │◀──▶ PostgreSQL, Redis
 └──────────────┘                          │  /rer/v1 · /gs/v2 APIs       │
-┌──────────────┐   rbxrer:// join link    └──────────────▲───────────────┘
+┌──────────────┐   rer-player:// link     └──────────────▲───────────────┘
 │  RE:R app    │ ◀── from the Play button                │ place files, join checks,
 │  (Electron)  │                                         │ chat filter, saved data
 │              │   WebSocket, 20 ticks/s  ┌──────────────┴───────────────┐

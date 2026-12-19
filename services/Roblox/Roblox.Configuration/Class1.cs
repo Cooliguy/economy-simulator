@@ -80,7 +80,10 @@ public static class Configuration
     public static string RerGameSocketScheme { get; set; } = "ws";
     /// <summary>False (default): game apps connect through the website's relay. True: straight to the game server.</summary>
     public static bool RerGameConnectionDirect { get; set; }
-    /// <summary>The link scheme the game app registers with Windows, e.g. rbxrer://join/?placeId=...</summary>
+    /// <summary>
+    /// The link scheme the Play button opens, e.g. rer-player://join/?placeId=... (appsettings Rer:AppProtocol).
+    /// The RE:R app registers rer-player from v1.0.2 on and rbxrer in every version.
+    /// </summary>
     public static string RerAppProtocol { get; set; } = "rbxrer";
     public static string RobloxAppPrefix { get; set; } = "rbxrer:";
     public static string AssetValidationServiceUrl { get; set; }

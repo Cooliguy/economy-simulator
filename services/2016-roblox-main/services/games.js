@@ -29,7 +29,8 @@ export const getGameMedia = ({ universeId }) => {
 }
 
 /**
- * Ask the website for a join link and open it: the RE:R game app (registered for rbxrer:// links) takes over.
+ * Ask the website for a join link and open it: the RE:R desktop app (registered for rer-player:// and rbxrer://
+ * links) takes over.
  * Resolves with { downloadUrl } so the page can offer the installer if nothing opened.
  */
 /** Make a new game (a baseplate place) for the signed-in player. Resolves with { placeId, universeId }. */

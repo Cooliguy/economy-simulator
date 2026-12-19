@@ -1,5 +1,5 @@
 'use strict';
-// RE:R game app: main process. Opens rbxrer:// join links from the website, signs in to RE:R websites for the
+// RE:R game app: main process. Opens rer-player:// (and older rbxrer://) join links from the website, signs in to RE:R websites for the
 // builder, and runs offline play-tests.
 const path = require('path');
 const fs = require('fs');
@@ -8,19 +8,23 @@ const { Settings, siteOrigin } = require('./settings');
 const site = require('./site');
 const { startUpdater } = require('./updater');
 
-const PROTOCOL = 'rbxrer';
+// Join links the website's Play button opens: rer-player:// now, rbxrer:// from older websites.
+const PROTOCOLS = ['rer-player', 'rbxrer'];
+const isJoinLink = (s) => typeof s === 'string' && PROTOCOLS.some((p) => s.startsWith(p + '://'));
 const isDev = !app.isPackaged;
 
 // Windows passes the protocol link on the command line; in development, electron needs the script path too.
-if (process.defaultApp && process.argv.length >= 2) app.setAsDefaultProtocolClient(PROTOCOL, process.execPath, [path.resolve(process.argv[1])]);
-else app.setAsDefaultProtocolClient(PROTOCOL);
+for (const protocol of PROTOCOLS) {
+	if (process.defaultApp && process.argv.length >= 2) app.setAsDefaultProtocolClient(protocol, process.execPath, [path.resolve(process.argv[1])]);
+	else app.setAsDefaultProtocolClient(protocol);
+}
 
 if (!app.requestSingleInstanceLock()) {
 	app.quit();
 } else {
 	let win = null;
 	let settings = null;
-	let pendingLink = process.argv.find((a) => a.startsWith(PROTOCOL + '://')) || null;
+	let pendingLink = process.argv.find(isJoinLink) || null;
 	let tester = null;
 	let updater = null;
 
@@ -195,7 +199,7 @@ if (!app.requestSingleInstanceLock()) {
 	});
 	// Play pressed inside the app: the page asked the website for a join link (/rer/v1/launch) and hands it back here.
 	ipcMain.handle('join:link', async (_e, link) => {
-		if (typeof link !== 'string' || !link.startsWith(PROTOCOL + '://join/') || link.length > 8192) return;
+		if (!isJoinLink(link) || !/^[a-z-]+:\/\/join\//.test(link) || link.length > 8192) return;
 		await handleLink(link);
 	});
 	ipcMain.handle('test:stop', async () => {
@@ -205,7 +209,7 @@ if (!app.requestSingleInstanceLock()) {
 
 	// ---------------------------------------------------------------- app lifecycle
 	app.on('second-instance', (_e, argv) => {
-		const link = argv.find((a) => a.startsWith(PROTOCOL + '://'));
+		const link = argv.find(isJoinLink);
 		if (link) handleLink(link);
 		else if (win) win.focus();
 	});

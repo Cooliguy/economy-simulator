@@ -88,6 +88,15 @@ if (rerScheme is "ws" or "wss") Roblox.Configuration.RerGameSocketScheme = rerSc
 // "relay" (default): game apps connect through the website (wss://site/rer/v1/play/port), which works behind
 // Cloudflare and hosting panels. "direct": they connect to the game server's own address and ports 53640-53649.
 Roblox.Configuration.RerGameConnectionDirect = configuration.GetSection("Rer:GameConnection").Value == "direct";
+// The link scheme the Play button opens (the RE:R app registers rer-player and rbxrer). Letters, digits, + - . only.
+var rerAppProtocol = configuration.GetSection("Rer:AppProtocol").Value;
+if (!string.IsNullOrWhiteSpace(rerAppProtocol))
+{
+    if (System.Text.RegularExpressions.Regex.IsMatch(rerAppProtocol, "^[a-z][a-z0-9+.-]{1,31}$"))
+        Roblox.Configuration.RerAppProtocol = rerAppProtocol;
+    else
+        Console.WriteLine("[warning] Rer:AppProtocol \"{0}\" is not a valid link scheme; using {1}", rerAppProtocol, Roblox.Configuration.RerAppProtocol);
+}
 IConfiguration gameServerConfig = new ConfigurationBuilder().AddJsonFile("game-servers.json").Build();
 Roblox.Configuration.GameServerIpAddresses = gameServerConfig.GetSection("GameServers").Get<IEnumerable<GameServerConfigEntry>>();
 Roblox.Configuration.RccAuthorization = RequireSecret("RccAuthorization");

@@ -10,7 +10,7 @@ test('siteOrigin keeps only http(s) origins', () => {
 	assert.strictEqual(siteOrigin('https://example.com/games/1?x=2'), 'https://example.com');
 	assert.strictEqual(siteOrigin('http://localhost:5000'), 'http://localhost:5000');
 	assert.strictEqual(siteOrigin(' HTTPS://Example.COM '), 'https://example.com');
-	for (const bad of ['javascript:alert(1)', 'file:///etc/passwd', 'rbxrer://join/', 'https://user:pw@example.com', 'not a url', '', null, undefined, 42]) {
+	for (const bad of ['javascript:alert(1)', 'file:///etc/passwd', 'rbxrer://join/', 'rer-player://join/', 'https://user:pw@example.com', 'not a url', '', null, undefined, 42]) {
 		assert.strictEqual(siteOrigin(bad), null, String(bad));
 	}
 });

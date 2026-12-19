@@ -226,7 +226,8 @@ public class RerController : ControllerBase
     // ------------------------------------------------------------------ Play button and game app
 
     /// <summary>
-    /// The Play button: makes a join ticket and the rbxrer:// link that opens the game app.
+    /// The Play button: makes a one-time join ticket and the rer-player:// (or rbxrer://, see
+    /// Configuration.RerAppProtocol) link that opens the RE:R desktop app.
     /// </summary>
     [MVC.HttpGet("/rer/v1/launch")]
     public async Task<dynamic> Launch(long placeId)

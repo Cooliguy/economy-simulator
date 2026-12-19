@@ -139,7 +139,7 @@ Sign-ups need an invite. If a stranger signed up first, they could take over the
 
 **How a game runs:**
 
-1. **Join:** the player presses **Play**. The website creates a one-time ticket and opens the app with a `rbxrer://` link.
+1. **Join:** the player presses **Play**. The website creates a one-time ticket and opens the RE:R desktop app with a join link (`rbxrer://` today; `rer-player://` once `Rer:AppProtocol` is set, see below).
 2. **Server:** the app asks the website for a server, and the manager starts the game if none is running.
 3. **Connect:** the app joins over a WebSocket. The game server checks the ticket with the website, then loads the place.
 4. **Shut down:** a game with no players closes after 2 minutes.
@@ -176,6 +176,7 @@ All of these are in `services/Roblox/Roblox.Website/appsettings.json`. That file
 | `Economy:*` | Tix rewards: per minute played, session and daily caps, login bonus, creator visit rewards |
 | `Rer:ClientDownloadUrl` | Where "Download the app" points |
 | `Rer:GameSocketScheme` | `ws` or `wss` for game connections |
+| `Rer:AppProtocol` | The link the Play button opens: `rbxrer` (default) or `rer-player`. The app registers `rer-player` from v1.0.2 on, so switch only once players have that version |
 | `Privacy:IpHashKey` | Key for hashing IP addresses. Keep it secret, and never change it after launch |
 
 The text filter's word lists are in `services/Roblox/Roblox.Libraries/Json/text-filter.json`.

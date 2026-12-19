@@ -53,6 +53,7 @@
       {
         "name": "RE:R game link",
         "schemes": [
+          "rer-player",
           "rbxrer"
         ]
       }
