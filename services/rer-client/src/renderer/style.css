@@ -256,3 +256,95 @@ input[type=color] { padding: 0; width: 40px; height: 26px; }
 
 .update-note { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; font-size: 13px; }
 .update-note:empty { display: none; }
+
+/* ---------------------------------------------------------------- classic play mode (2008-2012 style) */
+.game.classic { font-family: Arial, Helvetica, sans-serif; }
+.classic .hud-title { font-size: 13px; font-weight: bold; color: #fff; text-shadow: 1px 1px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000; }
+.classic .hud-ping { color: #ddd; font-size: 11px; }
+
+/* top-left bar of grey buttons */
+.classic-bar { top: 0; left: 0; gap: 0; background: rgba(25, 25, 25, .55); padding: 0 8px 0 0; border-bottom-right-radius: 6px; }
+.classic-bar-btn {
+	font: bold 13px Arial, Helvetica, sans-serif; color: #fff; background: transparent; border: 0;
+	border-right: 1px solid rgba(255,255,255,.12); padding: 7px 12px; cursor: pointer; border-radius: 0;
+	text-shadow: 1px 1px 0 #000;
+}
+.classic-bar-btn:hover { background: rgba(255, 255, 255, .15); }
+.classic-bar .hud-title { margin-left: 10px; }
+.classic-bar .hud-ping { margin-left: 8px; }
+
+/* player list, top right */
+.classic-board {
+	top: 8px; right: 8px; min-width: 190px; padding: 0; border-radius: 4px;
+	background: rgba(40, 40, 40, .62); border: 1px solid rgba(0, 0, 0, .5);
+}
+.classic-board table { font: bold 13px Arial, Helvetica, sans-serif; }
+.classic-board th {
+	color: #fff; background: rgba(0, 0, 0, .45); padding: 5px 8px; font-size: 12px; text-transform: none;
+	text-shadow: 1px 1px 0 #000;
+}
+.classic-board td { color: #fff; padding: 3px 8px; text-shadow: 1px 1px 0 #000; }
+.classic-board tr:nth-child(odd) td { background: rgba(255, 255, 255, .04); }
+.classic-board tr.me td { color: #ffe866; }
+
+/* health: a green bar on red under the player list */
+.classic-health {
+	top: auto; right: 8px; bottom: auto; width: 190px; height: auto; background: none; border: 0; border-radius: 0;
+	overflow: visible; display: flex; align-items: center; gap: 6px;
+}
+.classic .hud-board ~ .classic-health { top: calc(14px + var(--board-h, 60px)); }
+.classic-health-label { padding-left: 4px; font: bold 13px Arial, Helvetica, sans-serif; color: #fff; text-shadow: 1px 1px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000; }
+.classic-health-bar { flex: 1; height: 12px; background: #d42a2a; border: 2px solid #111; }
+.classic-health .health-fill { background: #3fd13f; }
+
+/* chat: plain outlined text, no box */
+.classic-chat { top: 40px; left: 8px; width: min(420px, 44vw); }
+.classic-chat .chat-log { background: none; padding: 2px 0; font: bold 14px Arial, Helvetica, sans-serif; max-height: 180px; }
+.classic-chat .chat-line { color: #fff; text-shadow: 1px 1px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000; }
+.classic-chat .chat-line b { text-shadow: 1px 1px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000; }
+.classic-chat .chat-line.system { color: #fff79a; }
+.classic-chat .chat-input {
+	background: rgba(0, 0, 0, .35); border: 1px solid rgba(255,255,255,.25); border-radius: 2px;
+	font: 13px Arial, Helvetica, sans-serif; color: #fff;
+}
+.classic-chat .chat-input::placeholder { color: #ddd; }
+
+.classic-banner {
+	background: rgba(30, 30, 30, .6); border-radius: 2px; font: bold 20px Arial, Helvetica, sans-serif;
+	text-shadow: 1px 1px 0 #000; border: 1px solid rgba(0,0,0,.6);
+}
+
+/* the Game Menu */
+.classic-menu { background: rgba(0, 0, 0, .45); }
+.classic-panel {
+	width: 320px; padding: 14px 18px 18px; display: flex; flex-direction: column; gap: 8px;
+	background: linear-gradient(#5d6f8a, #2f3c52); border: 2px solid #1b2433; border-radius: 6px;
+	box-shadow: 0 8px 24px rgba(0,0,0,.5); font-family: Arial, Helvetica, sans-serif; color: #fff;
+}
+.classic-panel.wide { width: 440px; }
+.classic-panel h2 { margin: 0 0 6px; text-align: center; font: bold 20px Arial, Helvetica, sans-serif; text-shadow: 1px 1px 0 #000; }
+.classic-panel p { margin: 0 0 6px; text-align: center; font-size: 14px; }
+.classic-row { display: flex; gap: 8px; }
+.classic-row > * { flex: 1; }
+.classic-menu-btn {
+	font: bold 15px Arial, Helvetica, sans-serif; color: #fff; padding: 9px 10px; cursor: pointer;
+	background: linear-gradient(#8394ad, #56667f); border: 1px solid #1b2433; border-radius: 4px;
+	text-shadow: 1px 1px 0 #1b2433; box-shadow: inset 0 1px 0 rgba(255,255,255,.3);
+}
+.classic-menu-btn:hover { background: linear-gradient(#97a8c1, #66768f); }
+.classic-menu-btn.primary { background: linear-gradient(#5fc25f, #2f8f2f); }
+.classic-menu-btn.primary:hover { background: linear-gradient(#72d372, #3aa13a); }
+.classic-menu-btn.danger { background: linear-gradient(#e06060, #a52a2a); }
+.classic-keys { border-collapse: collapse; width: 100%; font-size: 14px; margin-bottom: 6px; }
+.classic-keys td { padding: 4px 6px; border-bottom: 1px solid rgba(255,255,255,.12); }
+.classic-keys td.key { font-weight: bold; white-space: nowrap; color: #ffe866; }
+
+/* loading screen */
+.classic-loading { background: linear-gradient(#2c74c6, #133c73); }
+.classic-loading-box { text-align: center; font-family: Arial, Helvetica, sans-serif; color: #fff; }
+.classic-loading-title { font: bold 34px Arial, Helvetica, sans-serif; text-shadow: 2px 2px 0 #0b2347; margin-bottom: 22px; }
+.classic-loading-box p { font-size: 16px; margin-top: 16px; text-shadow: 1px 1px 0 #0b2347; }
+.classic-spinner {
+	width: 42px; height: 42px; margin: 0 auto; border-radius: 50%;
+	border: 5px solid rgba(255,255,255,.25); border-top-color: #fff; animation: spin 0.9s linear infinite;
+}

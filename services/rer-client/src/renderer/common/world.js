@@ -116,8 +116,113 @@ function patternTexture(name) {
 	return textureCache.get(name);
 }
 
+// ------------------------------------------------------------------ studs
+// Plastic boxes get the classic look: round studs on the top face and inlets underneath, one per stud
+// (one world unit). Both are drawn here (colour shading plus a matching bump map).
+
+const STUD_PX = 64;
+
+function studCanvas(kind, forBump) {
+	return noiseCanvas(STUD_PX, (g, n) => {
+		const c = n / 2;
+		const r = n * 0.3;
+		g.fillStyle = forBump ? 'rgb(128,128,128)' : '#ffffff';
+		g.fillRect(0, 0, n, n);
+		if (kind === 'top') {
+			if (forBump) {
+				// a raised disc with a soft edge
+				const grad = g.createRadialGradient(c, c, r * 0.7, c, c, r * 1.12);
+				grad.addColorStop(0, 'rgb(255,255,255)');
+				grad.addColorStop(1, 'rgb(128,128,128)');
+				g.fillStyle = grad;
+				g.beginPath();
+				g.arc(c, c, r * 1.12, 0, Math.PI * 2);
+				g.fill();
+				return;
+			}
+			// shadow on the lower right, light on the upper left, a flat top
+			g.fillStyle = 'rgba(0,0,0,0.16)';
+			g.beginPath();
+			g.arc(c + 2.5, c + 2.5, r, 0, Math.PI * 2);
+			g.fill();
+			const grad = g.createLinearGradient(c - r, c - r, c + r, c + r);
+			grad.addColorStop(0, '#ffffff');
+			grad.addColorStop(1, '#d9d9d9');
+			g.fillStyle = grad;
+			g.beginPath();
+			g.arc(c, c, r, 0, Math.PI * 2);
+			g.fill();
+			g.strokeStyle = 'rgba(0,0,0,0.12)';
+			g.lineWidth = 1.5;
+			g.stroke();
+			g.fillStyle = 'rgba(255,255,255,0.7)';
+			g.beginPath();
+			g.arc(c - r * 0.35, c - r * 0.35, r * 0.28, 0, Math.PI * 2);
+			g.fill();
+		} else {
+			// an inlet: a sunken ring
+			g.fillStyle = forBump ? 'rgb(40,40,40)' : 'rgba(0,0,0,0.22)';
+			g.beginPath();
+			g.arc(c, c, r, 0, Math.PI * 2);
+			g.fill();
+			g.fillStyle = forBump ? 'rgb(128,128,128)' : '#ffffff';
+			g.beginPath();
+			g.arc(c, c, r * 0.62, 0, Math.PI * 2);
+			g.fill();
+		}
+		if (!forBump) {
+			// a faint line between studs, so big plates show their size
+			g.strokeStyle = 'rgba(0,0,0,0.05)';
+			g.lineWidth = 1;
+			g.strokeRect(0.5, 0.5, n - 1, n - 1);
+		}
+	});
+}
+
+const studCache = new Map();
+function studTexture(kind, forBump) {
+	const key = kind + (forBump ? ':bump' : '');
+	if (!studCache.has(key)) {
+		const tex = new THREE.CanvasTexture(studCanvas(kind, forBump));
+		tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+		if (!forBump) tex.colorSpace = THREE.SRGBColorSpace;
+		tex.anisotropy = 8;
+		studCache.set(key, tex);
+	}
+	return studCache.get(key);
+}
+
+/** Studs on/off (a setting in the game menu; on by default). */
+const STUDS_KEY = 'rer.studs';
+export function studsEnabled() {
+	try {
+		return localStorage.getItem(STUDS_KEY) !== 'off';
+	} catch {
+		return true;
+	}
+}
+export function setStudsEnabled(on) {
+	try {
+		localStorage.setItem(STUDS_KEY, on ? 'on' : 'off');
+	} catch {
+		// settings can't be saved: only this session
+	}
+}
+
+function studFace(base, kind, repeatU, repeatV) {
+	const mat = base.clone();
+	mat.map = studTexture(kind, false).clone();
+	mat.map.repeat.set(repeatU, repeatV);
+	mat.map.needsUpdate = true;
+	mat.bumpMap = studTexture(kind, true).clone();
+	mat.bumpMap.repeat.set(repeatU, repeatV);
+	mat.bumpMap.needsUpdate = true;
+	mat.bumpScale = kind === 'top' ? 2.5 : 1.5;
+	return mat;
+}
+
 const SURFACE = {
-	plastic: { roughness: 0.55, metalness: 0, tile: 4 },
+	plastic: { roughness: 0.6, metalness: 0, tile: 0 },
 	smooth: { roughness: 0.35, metalness: 0, tile: 0 },
 	wood: { roughness: 0.8, metalness: 0, tile: 4 },
 	brick: { roughness: 0.9, metalness: 0, tile: 3 },
@@ -131,7 +236,20 @@ const SURFACE = {
 	fabric: { roughness: 1, metalness: 0, tile: 2 },
 };
 
+/** The material for a part: one material, or six (one per box face) for studded plastic boxes. */
 function makeMaterial(part) {
+	const base = makeFaceMaterial(part);
+	if ((part.shape || 'block') !== 'block' || (part.material || 'plastic') !== 'plastic' || !studsEnabled()) return base;
+	if (base.map) {
+		base.map.dispose();
+		base.map = null;
+	}
+	const [sx, , sz] = part.size;
+	// BoxGeometry face order: +x, -x, +y (top), -y (bottom), +z, -z
+	return [base, base, studFace(base, 'top', sx, sz), studFace(base, 'bottom', sx, sz), base, base];
+}
+
+function makeFaceMaterial(part) {
 	const s = SURFACE[part.material] || SURFACE.plastic;
 	const color = new THREE.Color(part.color);
 	const opacity = Math.min(s.opacity ?? 1, 1 - part.transparency);
@@ -204,6 +322,12 @@ export function applyTransform(obj, part) {
 	obj.scale.set(part.size[0], part.size[1], part.size[2]);
 }
 
+/** The part's opacity (for camera and click checks; materials can be an array). */
+export function meshOpacity(mesh) {
+	const m = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+	return m ? m.opacity : 1;
+}
+
 export function makePartMesh(part) {
 	const mesh = new THREE.Mesh(geometryFor(part.shape), makeMaterial(part));
 	mesh.userData.partId = part.id;
@@ -215,7 +339,7 @@ export function makePartMesh(part) {
 	return mesh;
 }
 
-const lookKey = (p) => [p.shape, p.color, p.material, p.transparency, Math.round(p.size[0]), Math.round(p.size[1]), Math.round(p.size[2])].join('|');
+const lookKey = (p) => [p.shape, p.color, p.material, p.transparency, ...p.size.map((v) => Math.round(v * 100) / 100)].join('|');
 
 /** Update an existing mesh; rebuilds the material only when the look changed. */
 export function updatePartMesh(mesh, part) {
@@ -234,12 +358,80 @@ export function updatePartMesh(mesh, part) {
 }
 
 function disposeMaterial(m) {
+	if (Array.isArray(m)) {
+		for (const one of new Set(m)) disposeMaterial(one);
+		return;
+	}
 	if (m.map) m.map.dispose();
+	if (m.bumpMap) m.bumpMap.dispose();
 	m.dispose();
 }
 
 export function disposePartMesh(mesh) {
 	disposeMaterial(mesh.material);
+}
+
+// ------------------------------------------------------------------ sky
+// The classic sky: deep blue overhead fading to a pale horizon, a bright sun and soft round clouds, drawn
+// into one picture around the world (the place's sky colour sets the blue).
+
+function skyTexture(skyColor) {
+	const W = 2048;
+	const H = 1024;
+	const canvas = document.createElement('canvas');
+	canvas.width = W;
+	canvas.height = H;
+	const g = canvas.getContext('2d');
+	const base = new THREE.Color(skyColor);
+	const top = base.clone().multiplyScalar(0.62);
+	const horizon = base.clone().lerp(new THREE.Color('#ffffff'), 0.55);
+	const below = base.clone().lerp(new THREE.Color('#ffffff'), 0.35);
+	const grad = g.createLinearGradient(0, 0, 0, H);
+	grad.addColorStop(0, '#' + top.getHexString());
+	grad.addColorStop(0.3, '#' + base.getHexString());
+	grad.addColorStop(0.5, '#' + horizon.getHexString());
+	grad.addColorStop(1, '#' + below.getHexString());
+	g.fillStyle = grad;
+	g.fillRect(0, 0, W, H);
+
+	// the sun, in the direction the world's sun light comes from
+	const sunX = W * 0.62;
+	const sunY = H * 0.17;
+	const glow = g.createRadialGradient(sunX, sunY, 0, sunX, sunY, 140);
+	glow.addColorStop(0, 'rgba(255,255,240,1)');
+	glow.addColorStop(0.15, 'rgba(255,255,230,0.95)');
+	glow.addColorStop(0.35, 'rgba(255,250,210,0.35)');
+	glow.addColorStop(1, 'rgba(255,250,210,0)');
+	g.fillStyle = glow;
+	g.fillRect(sunX - 140, sunY - 140, 280, 280);
+
+	// clouds: clusters of soft white puffs near the horizon band
+	const r = rand(12345);
+	for (let i = 0; i < 26; i++) {
+		const cx = r() * W;
+		const cy = H * (0.28 + r() * 0.17);
+		const size = 30 + r() * 55;
+		const puffs = 5 + Math.floor(r() * 6);
+		for (let k = 0; k < puffs; k++) {
+			const px = cx + (k - puffs / 2) * size * 0.55 + (r() - 0.5) * size * 0.4;
+			const py = cy - Math.sin((k / (puffs - 1)) * Math.PI) * size * 0.45 + (r() - 0.5) * size * 0.2;
+			const pr = size * (0.45 + r() * 0.35);
+			for (const x of [px, px - W, px + W]) {
+				const puff = g.createRadialGradient(x, py, 0, x, py, pr);
+				puff.addColorStop(0, 'rgba(255,255,255,0.92)');
+				puff.addColorStop(0.6, 'rgba(255,255,255,0.7)');
+				puff.addColorStop(1, 'rgba(255,255,255,0)');
+				g.fillStyle = puff;
+				g.beginPath();
+				g.arc(x, py, pr, 0, Math.PI * 2);
+				g.fill();
+			}
+		}
+	}
+	const tex = new THREE.CanvasTexture(canvas);
+	tex.mapping = THREE.EquirectangularReflectionMapping;
+	tex.colorSpace = THREE.SRGBColorSpace;
+	return { texture: tex, horizon };
 }
 
 // ------------------------------------------------------------------ scene
@@ -250,9 +442,9 @@ export function disposePartMesh(mesh) {
  */
 export function createWorld(renderer) {
 	const scene = new THREE.Scene();
-	const hemi = new THREE.HemisphereLight(0xffffff, 0x445544, 0.9);
+	const hemi = new THREE.HemisphereLight(0xffffff, 0x8c8c80, 1.1);
 	scene.add(hemi);
-	const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+	const sun = new THREE.DirectionalLight(0xfffaf0, 1.5);
 	sun.position.set(60, 120, 40);
 	sun.castShadow = true;
 	sun.shadow.mapSize.set(2048, 2048);
@@ -264,7 +456,7 @@ export function createWorld(renderer) {
 	sun.shadow.bias = -0.0005;
 	scene.add(sun);
 	scene.add(sun.target);
-	const ambient = new THREE.AmbientLight(0x8a8a8a, 0.6);
+	const ambient = new THREE.AmbientLight(0x8a8a8a, 0.75);
 	scene.add(ambient);
 	renderer.shadowMap.enabled = true;
 	renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -279,7 +471,13 @@ export function createWorld(renderer) {
 		parts,
 		group,
 		applySettings(s) {
-			scene.background = new THREE.Color(s.skyColor);
+			if (world.skyFor !== s.skyColor) {
+				if (world.sky) world.sky.dispose();
+				const sky = skyTexture(s.skyColor);
+				world.sky = sky.texture;
+				world.skyFor = s.skyColor;
+				scene.background = sky.texture;
+			}
 			scene.fog = new THREE.Fog(new THREE.Color(s.fogColor), s.fogEnd * 0.35, s.fogEnd);
 			ambient.color = new THREE.Color(s.ambientColor);
 			hemi.color = new THREE.Color(s.skyColor).lerp(new THREE.Color(0xffffff), 0.6);
@@ -328,8 +526,8 @@ export function makeRenderer(canvas) {
 	}
 	renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 	renderer.outputColorSpace = THREE.SRGBColorSpace;
-	renderer.toneMapping = THREE.ACESFilmicToneMapping;
-	renderer.toneMappingExposure = 1.05;
+	// the classic look: bright, saturated colours (no filmic tone mapping)
+	renderer.toneMapping = THREE.NoToneMapping;
 	return renderer;
 }
 

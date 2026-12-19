@@ -303,28 +303,107 @@ function part(name, color, x, y, style, map) {
 	return pivot;
 }
 
-function nameTag(text) {
+/** A canvas sprite: draw(g) paints a w x h canvas; world height in units. */
+function canvasSprite(w, h, height, draw) {
 	const canvas = document.createElement('canvas');
-	const g = canvas.getContext('2d');
-	const font = 'bold 40px "Segoe UI", Arial, sans-serif';
-	g.font = font;
-	const w = Math.ceil(g.measureText(text).width) + 24;
 	canvas.width = w;
-	canvas.height = 56;
-	g.font = font;
-	g.fillStyle = 'rgba(0,0,0,0.35)';
-	g.beginPath();
-	g.roundRect(0, 4, w, 48, 12);
-	g.fill();
-	g.fillStyle = '#ffffff';
-	g.textAlign = 'center';
-	g.textBaseline = 'middle';
-	g.fillText(text, w / 2, 29);
+	canvas.height = h;
+	draw(canvas.getContext('2d'));
 	const tex = new THREE.CanvasTexture(canvas);
 	tex.colorSpace = THREE.SRGBColorSpace;
 	const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
-	sprite.scale.set((w / 56) * 0.55, 0.55, 1);
+	sprite.scale.set((w / h) * height, height, 1);
 	sprite.renderOrder = 10;
+	return sprite;
+}
+
+const TAG_FONT = 'bold 40px Arial, "Segoe UI", sans-serif';
+
+/** The classic name above the head: white bold text with a dark outline, no box. */
+function nameTag(text) {
+	const probe = document.createElement('canvas').getContext('2d');
+	probe.font = TAG_FONT;
+	const w = Math.ceil(probe.measureText(text).width) + 16;
+	return canvasSprite(w, 52, 0.62, (g) => {
+		g.font = TAG_FONT;
+		g.textAlign = 'center';
+		g.textBaseline = 'middle';
+		g.lineJoin = 'round';
+		g.lineWidth = 7;
+		g.strokeStyle = 'rgba(0,0,0,0.85)';
+		g.strokeText(text, w / 2, 27);
+		g.fillStyle = '#ffffff';
+		g.fillText(text, w / 2, 27);
+	});
+}
+
+/** A small green-on-red health bar shown under the name while a player is hurt. */
+function healthBar() {
+	const canvas = document.createElement('canvas');
+	canvas.width = 128;
+	canvas.height = 16;
+	const tex = new THREE.CanvasTexture(canvas);
+	tex.colorSpace = THREE.SRGBColorSpace;
+	const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+	sprite.scale.set(1.6, 0.2, 1);
+	sprite.renderOrder = 10;
+	sprite.userData.draw = (frac) => {
+		const g = canvas.getContext('2d');
+		g.clearRect(0, 0, 128, 16);
+		g.fillStyle = '#000000';
+		g.fillRect(0, 0, 128, 16);
+		g.fillStyle = '#d42a2a';
+		g.fillRect(2, 2, 124, 12);
+		g.fillStyle = '#3fd13f';
+		g.fillRect(2, 2, Math.round(124 * Math.max(0, Math.min(1, frac))), 12);
+		tex.needsUpdate = true;
+	};
+	return sprite;
+}
+
+const BUBBLE_FONT = '30px Arial, "Segoe UI", sans-serif';
+
+/** A classic speech bubble: white rounded box with a little tail, dark text, wrapped to a few lines. */
+function speechBubble(text) {
+	const probe = document.createElement('canvas').getContext('2d');
+	probe.font = BUBBLE_FONT;
+	const words = text.split(/\s+/);
+	const lines = [];
+	let line = '';
+	for (const word of words) {
+		const next = line ? line + ' ' + word : word;
+		if (probe.measureText(next).width > 420 && line) {
+			lines.push(line);
+			line = word;
+		} else line = next;
+	}
+	if (line) lines.push(line);
+	const shown = lines.slice(0, 4);
+	if (lines.length > 4) shown[3] = shown[3].replace(/.{0,3}$/, '...');
+	const w = Math.min(460, Math.ceil(Math.max(...shown.map((l) => probe.measureText(l).width))) + 40);
+	const h = shown.length * 36 + 30 + 18;
+	const sprite = canvasSprite(w, h, (h / 52) * 0.62, (g) => {
+		const bh = h - 18;
+		g.fillStyle = '#ffffff';
+		g.strokeStyle = 'rgba(0,0,0,0.35)';
+		g.lineWidth = 3;
+		g.beginPath();
+		g.roundRect(2, 2, w - 4, bh - 4, 18);
+		g.fill();
+		g.stroke();
+		g.beginPath();
+		g.moveTo(w / 2 - 12, bh - 4);
+		g.lineTo(w / 2, h - 2);
+		g.lineTo(w / 2 + 12, bh - 4);
+		g.closePath();
+		g.fill();
+		g.font = BUBBLE_FONT;
+		g.fillStyle = '#222222';
+		g.textAlign = 'center';
+		g.textBaseline = 'middle';
+		shown.forEach((l, i) => g.fillText(l, w / 2, 15 + 18 + i * 36));
+	});
+	sprite.center.set(0.5, 0);
 	return sprite;
 }
 
@@ -377,11 +456,17 @@ export class Character {
 			}
 		}
 
+		this.headTop = torsoTop + U * 1.3;
 		if (showName && name) {
 			this.tag = nameTag(name);
 			this.tag.position.y = torsoTop + U * 1.9;
 			this.root.add(this.tag);
+			this.health = healthBar();
+			this.health.position.y = torsoTop + U * 1.55;
+			this.health.visible = false;
+			this.root.add(this.health);
 		}
+		this.bubbles = [];
 		this.phase = 0;
 		this.state = 'idle';
 		this.deadFor = 0;
@@ -440,6 +525,7 @@ export class Character {
 	async putOn(model) {
 		if (this.disposed || !model || !Array.isArray(model.parts)) return;
 		const group = new THREE.Group();
+		group.userData.accessory = true;
 		for (const p of model.parts.slice(0, 32)) {
 			const geom = accessoryGeometry(p);
 			if (!geom) continue;
@@ -496,19 +582,134 @@ export class Character {
 		this.body.visible = v;
 	}
 
+	/** Show how hurt the player is under their name (hidden at full health). */
+	setHealth(frac) {
+		if (!this.health) return;
+		const f = Math.round(Math.max(0, Math.min(1, frac)) * 100) / 100;
+		if (this.health.userData.frac === f) return;
+		this.health.userData.frac = f;
+		this.health.visible = f < 1 && f > 0;
+		if (this.health.visible) this.health.userData.draw(f);
+	}
+
+	/** A speech bubble over the head for a while (at most three at a time; newer ones push older ones up). */
+	say(text) {
+		if (this.disposed || !text) return;
+		const bubble = speechBubble(String(text).slice(0, 200));
+		bubble.userData.age = 0;
+		this.bubbles.unshift(bubble);
+		this.root.add(bubble);
+		while (this.bubbles.length > 3) this.dropBubble(this.bubbles[this.bubbles.length - 1]);
+	}
+
+	dropBubble(b) {
+		this.root.remove(b);
+		b.material.map.dispose();
+		b.material.dispose();
+		this.bubbles = this.bubbles.filter((x) => x !== b);
+	}
+
+	updateBubbles(dt) {
+		let y = this.headTop + (this.tag ? U * 1.4 : U * 0.6);
+		for (const b of [...this.bubbles]) {
+			b.userData.age += dt;
+			if (b.userData.age > 12) {
+				this.dropBubble(b);
+				continue;
+			}
+			if (!b.userData.placed) {
+				b.position.y = y;
+				b.userData.placed = true;
+			} else b.position.y += (y - b.position.y) * Math.min(1, dt * 10);
+			b.material.opacity = b.userData.age > 10 ? Math.max(0, 1 - (b.userData.age - 10) / 2) : 1;
+			y += b.scale.y + 0.1;
+		}
+	}
+
+	/** The classic death: the body falls apart into its pieces, which tumble to the ground. */
+	breakApart() {
+		if (this.pieces) return;
+		const kick = () => (Math.random() - 0.5) * 10;
+		this.pieces = [this.head, this.torso, this.leftArm, this.rightArm, this.leftLeg, this.rightLeg].map((pivot) => {
+			const home = { position: pivot.position.clone(), rotation: pivot.rotation.clone() };
+			// spin each piece around its own middle: move the mesh so the pivot sits at its centre
+			const mesh = pivot.children[0];
+			mesh.geometry.computeBoundingBox();
+			const box = mesh.geometry.boundingBox;
+			const centre = box.getCenter(new THREE.Vector3());
+			const half = box.getSize(new THREE.Vector3()).multiplyScalar(0.5);
+			pivot.rotation.set(0, 0, 0);
+			pivot.position.add(centre);
+			mesh.position.sub(centre);
+			return {
+				pivot,
+				home,
+				centre,
+				velocity: new THREE.Vector3(kick(), 4 + Math.random() * 8, kick()),
+				spin: new THREE.Vector3(kick(), kick(), kick()).multiplyScalar(0.6),
+				size: Math.min(half.x, half.y, half.z),
+			};
+		});
+		// accessories ride along with the head
+		this.accessoryGroups = this.body.children.filter((c) => c.userData.accessory).map((g) => ({
+			g, position: g.position.clone(), quaternion: g.quaternion.clone(), scale: g.scale.clone(),
+		}));
+		for (const a of this.accessoryGroups) this.head.attach(a.g);
+	}
+
+	stepPieces(dt) {
+		for (const p of this.pieces) {
+			p.velocity.y -= 60 * dt;
+			p.pivot.position.addScaledVector(p.velocity, dt);
+			p.pivot.rotation.x += p.spin.x * dt;
+			p.pivot.rotation.y += p.spin.y * dt;
+			p.pivot.rotation.z += p.spin.z * dt;
+			if (p.pivot.position.y < p.size) {
+				// land on the ground the character stood on, bounce a little, slide to a stop
+				p.pivot.position.y = p.size;
+				p.velocity.y = Math.abs(p.velocity.y) * 0.25;
+				p.velocity.x *= 0.6;
+				p.velocity.z *= 0.6;
+				p.spin.multiplyScalar(0.5);
+			}
+		}
+	}
+
+	reassemble() {
+		if (!this.pieces) return;
+		for (const a of this.accessoryGroups || []) {
+			this.body.add(a.g);
+			a.g.position.copy(a.position);
+			a.g.quaternion.copy(a.quaternion);
+			a.g.scale.copy(a.scale);
+		}
+		for (const p of this.pieces) {
+			p.pivot.children[0].position.add(p.centre);
+			p.pivot.position.copy(p.home.position);
+			p.pivot.rotation.copy(p.home.rotation);
+		}
+		this.pieces = null;
+		this.accessoryGroups = null;
+	}
+
 	/** Animate one frame. state: idle | walk | jump | fall | dead */
 	animate(state, dt) {
 		this.state = state;
+		this.updateBubbles(dt);
 		const swing = (target, k = 12) => (cur) => cur + (target - cur) * Math.min(1, dt * k);
 		if (state === 'dead') {
 			this.deadFor += dt;
-			this.body.rotation.x = swing(-Math.PI / 2, 6)(this.body.rotation.x);
-			this.body.position.y = swing(0.6, 6)(this.body.position.y);
+			this.breakApart();
+			this.stepPieces(dt);
+			if (this.tag) this.tag.visible = false;
+			if (this.health) this.health.visible = false;
 			return;
 		}
 		this.deadFor = 0;
-		this.body.rotation.x = swing(0)(this.body.rotation.x);
-		this.body.position.y = swing(0)(this.body.position.y);
+		if (this.pieces) {
+			this.reassemble();
+			if (this.tag) this.tag.visible = true;
+		}
 		let arm = 0;
 		let leg = 0;
 		let lift = 0;

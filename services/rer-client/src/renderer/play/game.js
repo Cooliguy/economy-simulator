@@ -1,7 +1,8 @@
 // Play mode: connects to a game server (or the builder's local test server), runs the local character with the
 // shared engine physics, draws everyone, and shows chat, the player list, health and messages.
 import * as THREE from 'three';
-import { createWorld, makeRenderer, fitToCanvas } from '../common/world.js';
+import { createWorld, makeRenderer, fitToCanvas, meshOpacity, studsEnabled, setStudsEnabled } from '../common/world.js';
+import { sounds, soundEnabled, setSoundEnabled } from '../common/sounds.js';
 import { pictureLoader, accessoryLoader } from '../common/pictures.js';
 import { Character } from '../common/character.js';
 import { el } from '../ui.js';
@@ -48,33 +49,89 @@ export class GameView {
 	// ------------------------------------------------------------------ DOM
 
 	buildDom() {
-		const root = (this.root = el('div', { class: 'game' }));
+		const root = (this.root = el('div', { class: 'game classic' }));
 		this.canvas = el('canvas', { class: 'game-canvas', tabindex: '0' });
-		this.loading = el('div', { class: 'overlay' }, el('div', { class: 'overlay-box' }, el('div', { class: 'spinner' }), (this.loadingText = el('p', {}, 'Connecting...'))));
-		this.topLeft = el('div', { class: 'hud hud-top-left' },
-			el('button', { class: 'btn small', onclick: () => this.toggleMenu() }, 'Menu'),
+		this.loading = el('div', { class: 'overlay classic-loading' },
+			el('div', { class: 'classic-loading-box' },
+				el('div', { class: 'classic-loading-title' }, this.opts.title || 'RE:R'),
+				el('div', { class: 'classic-spinner' }),
+				(this.loadingText = el('p', {}, 'Connecting...'))));
+		// the classic bar in the top left: Menu, Help, Fullscreen
+		const barButton = (label, onclick) => el('button', { class: 'classic-bar-btn', onclick: () => { sounds.click(); onclick(); } }, label);
+		this.topLeft = el('div', { class: 'hud hud-top-left classic-bar' },
+			barButton('Menu', () => this.toggleMenu()),
+			barButton('Help', () => this.showPanel('help')),
+			barButton('Fullscreen', () => this.toggleFullscreen()),
 			(this.titleEl = el('span', { class: 'hud-title' }, this.opts.title || '')),
 			(this.pingEl = el('span', { class: 'hud-ping' }, '')),
 		);
-		this.board = el('div', { class: 'hud hud-board' });
+		this.board = el('div', { class: 'hud hud-board classic-board' });
 		this.chatLog = el('div', { class: 'chat-log' });
-		this.chatInput = el('input', { class: 'chat-input', maxlength: '200', placeholder: 'Press / to chat' });
-		this.chat = el('div', { class: 'hud hud-chat' }, this.chatLog, this.chatInput);
-		this.banner = el('div', { class: 'hud hud-banner hidden' });
+		this.chatInput = el('input', { class: 'chat-input', maxlength: '200', placeholder: 'Click here or press "/" to chat' });
+		this.chat = el('div', { class: 'hud hud-chat classic-chat' }, this.chatLog, this.chatInput);
+		this.banner = el('div', { class: 'hud hud-banner classic-banner hidden' });
 		this.healthFill = el('div', { class: 'health-fill' });
-		this.health = el('div', { class: 'hud hud-health' }, this.healthFill);
+		this.health = el('div', { class: 'hud hud-health classic-health' },
+			el('span', { class: 'classic-health-label' }, 'Health'),
+			el('div', { class: 'classic-health-bar' }, this.healthFill));
 		this.consoleEl = el('div', { class: 'hud hud-console hidden' }, el('div', { class: 'console-head' }, 'Script output (F9)'), (this.consoleLog = el('div', { class: 'console-log' })));
-		this.menu = el('div', { class: 'overlay hidden' },
-			el('div', { class: 'overlay-box menu' },
-				el('h2', {}, 'Menu'),
-				el('button', { class: 'btn', onclick: () => this.toggleMenu() }, 'Resume'),
-				el('button', { class: 'btn', onclick: () => { this.send({ t: C.RESPAWN }); this.toggleMenu(); } }, 'Reset character'),
-				el('button', { class: 'btn danger', onclick: () => this.exit(null) }, 'Leave game'),
-				el('p', { class: 'muted' }, 'Move: WASD or arrows. Jump: Space. Camera: hold right mouse and drag, wheel to zoom. Chat: /'),
+		// the Game Menu and its pages
+		const menuButton = (label, onclick, cls = '') => el('button', { class: 'classic-menu-btn ' + cls, onclick: () => { sounds.click(); onclick(); } }, label);
+		this.panels = {
+			main: el('div', { class: 'classic-panel' },
+				el('h2', {}, 'Game Menu'),
+				menuButton('Reset Character', () => this.showPanel('reset')),
+				menuButton('Settings', () => this.showPanel('settings')),
+				menuButton('Help', () => this.showPanel('help')),
+				menuButton('Leave Game', () => this.showPanel('leave')),
+				menuButton('Resume Game', () => this.toggleMenu(), 'primary'),
 			),
-		);
+			reset: el('div', { class: 'classic-panel' },
+				el('h2', {}, 'Reset Character?'),
+				el('p', {}, 'Are you sure you want to reset your character?'),
+				el('div', { class: 'classic-row' },
+					menuButton('Yes', () => { this.send({ t: C.RESPAWN }); this.toggleMenu(); }, 'primary'),
+					menuButton('No', () => this.showPanel('main'))),
+			),
+			leave: el('div', { class: 'classic-panel' },
+				el('h2', {}, 'Leave Game?'),
+				el('p', {}, 'Are you sure you want to leave this game?'),
+				el('div', { class: 'classic-row' },
+					menuButton('Leave', () => this.exit(null), 'danger'),
+					menuButton('Stay', () => this.showPanel('main'))),
+			),
+			settings: el('div', { class: 'classic-panel' },
+				el('h2', {}, 'Settings'),
+				(this.soundButton = menuButton('', () => { setSoundEnabled(!soundEnabled()); this.renderSettings(); })),
+				(this.studsButton = menuButton('', () => {
+					setStudsEnabled(!studsEnabled());
+					if (this.partsById) this.world.setParts([...this.partsById.values()]);
+					this.renderSettings();
+				})),
+				(this.shadowButton = menuButton('', () => { this.shadows = !this.shadows; this.applyShadows(); this.renderSettings(); })),
+				menuButton('Back', () => this.showPanel('main'), 'primary'),
+			),
+			help: el('div', { class: 'classic-panel wide' },
+				el('h2', {}, 'Controls'),
+				el('table', { class: 'classic-keys' },
+					...[
+						['W A S D / arrows', 'Walk'],
+						['Space', 'Jump'],
+						['Right mouse + drag', 'Turn the camera'],
+						[', and .', 'Turn the camera 45 degrees'],
+						['Mouse wheel / I and O', 'Zoom (all the way in: first person)'],
+						['/', 'Chat'],
+						['Esc', 'Game Menu'],
+						['F9', 'Script output'],
+					].map(([k, v]) => el('tr', {}, el('td', { class: 'key' }, k), el('td', {}, v)))),
+				menuButton('Back', () => (this.menuOpenedForHelp ? this.toggleMenu() : this.showPanel('main')), 'primary'),
+			),
+		};
+		this.menu = el('div', { class: 'overlay classic-menu hidden' }, ...Object.values(this.panels));
 		root.append(this.canvas, this.topLeft, this.board, this.chat, this.banner, this.health, this.consoleEl, this.menu, this.loading);
 		this.container.append(root);
+		this.shadows = true;
+		this.renderSettings();
 
 		this.renderer = makeRenderer(this.canvas);
 		this.world = createWorld(this.renderer);
@@ -103,6 +160,12 @@ export class GameView {
 			}
 			if (e.key === 'Escape') return this.toggleMenu();
 			if (e.key === 'F9' || e.key === '`') return this.consoleEl.classList.toggle('hidden');
+			if (!this.menu.classList.contains('hidden')) return;
+			// classic camera keys
+			if (e.code === 'KeyI') this.camDist = Math.max(0.5, this.camDist * 0.8);
+			if (e.code === 'KeyO') this.camDist = Math.min(80, this.camDist * 1.25);
+			if (e.code === 'Comma') this.camYawTarget = (this.camYawTarget ?? this.camYaw) + Math.PI / 4;
+			if (e.code === 'Period') this.camYawTarget = (this.camYawTarget ?? this.camYaw) - Math.PI / 4;
 			this.keys.add(e.code);
 			if (e.code === 'Space') e.preventDefault();
 		};
@@ -129,6 +192,7 @@ export class GameView {
 		this.onMouseMove = (e) => {
 			if (!dragging) return;
 			this.camYaw -= (e.clientX - lastX) * 0.006;
+			this.camYawTarget = undefined;
 			this.camPitch = Math.max(-1.3, Math.min(1.45, this.camPitch + (e.clientY - lastY) * 0.005));
 			lastX = e.clientX;
 			lastY = e.clientY;
@@ -141,13 +205,40 @@ export class GameView {
 	}
 
 	toggleMenu() {
-		this.menu.classList.toggle('hidden');
+		const open = this.menu.classList.toggle('hidden') === false;
+		this.menuOpenedForHelp = false;
+		if (open) this.showPanel('main');
 		this.keys.clear();
+	}
+
+	/** Open the menu on one of its pages (main, reset, leave, settings, help). */
+	showPanel(name) {
+		if (this.menu.classList.contains('hidden')) {
+			this.menu.classList.remove('hidden');
+			this.menuOpenedForHelp = name === 'help';
+			this.keys.clear();
+		}
+		for (const [k, panel] of Object.entries(this.panels)) panel.classList.toggle('hidden', k !== name);
+	}
+
+	renderSettings() {
+		this.soundButton.textContent = 'Sound: ' + (soundEnabled() ? 'On' : 'Off');
+		this.studsButton.textContent = 'Studs: ' + (studsEnabled() ? 'On' : 'Off');
+		this.shadowButton.textContent = 'Shadows: ' + (this.shadows ? 'On' : 'Off');
+	}
+
+	applyShadows() {
+		if (this.world) this.world.sun.castShadow = this.shadows;
+	}
+
+	toggleFullscreen() {
+		if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+		else document.documentElement.requestFullscreen().catch(() => {});
 	}
 
 	addChat(name, text, cls = '') {
 		const line = el('div', { class: 'chat-line ' + cls });
-		if (name) line.append(el('b', {}, name + ': '));
+		if (name) line.append(el('b', { style: `color: ${nameColor(name)}` }, name + ': '));
 		line.append(document.createTextNode(text));
 		this.chatLog.append(line);
 		while (this.chatLog.childNodes.length > 80) this.chatLog.firstChild.remove();
@@ -164,11 +255,13 @@ export class GameView {
 	renderBoard() {
 		const statNames = [];
 		for (const p of this.players.values()) for (const k of Object.keys(p.stats || {})) if (!statNames.includes(k)) statNames.push(k);
-		const head = el('tr', {}, el('th', {}, `Players (${this.players.size})`), ...statNames.map((s) => el('th', {}, s)));
+		const head = el('tr', {}, el('th', {}, 'Player List'), ...statNames.map((s) => el('th', {}, s)));
 		const rows = [...this.players.values()]
 			.sort((a, b) => (statNames[0] ? (Number(b.stats[statNames[0]]) || 0) - (Number(a.stats[statNames[0]]) || 0) : a.name.localeCompare(b.name)))
 			.map((p) => el('tr', { class: this.me && p.id === this.me.id ? 'me' : '' }, el('td', {}, p.name), ...statNames.map((s) => el('td', {}, p.stats[s] === undefined ? '' : String(p.stats[s])))));
 		this.board.replaceChildren(el('table', {}, head, ...rows));
+		// the health bar sits right under the player list
+		this.root.style.setProperty('--board-h', this.board.offsetHeight + 6 + 'px');
 	}
 
 	renderHealth() {
@@ -176,7 +269,6 @@ export class GameView {
 		const p = this.players.get(this.me.id);
 		const frac = p ? Math.max(0, p.health / p.maxHealth) : 1;
 		this.healthFill.style.width = frac * 100 + '%';
-		this.healthFill.style.background = frac > 0.5 ? '#3ccf6a' : frac > 0.2 ? '#f0b429' : '#e5484d';
 	}
 
 	// ------------------------------------------------------------------ network
@@ -243,7 +335,13 @@ export class GameView {
 				}
 				return;
 			case S.CHAT:
-				return m.system ? this.addChat(null, m.text, 'system') : this.addChat(m.name, m.text);
+				if (m.system) return this.addChat(null, m.text, 'system');
+				this.addChat(m.name, m.text);
+				// and a speech bubble over the speaker
+				if (this.me && m.from === this.me.id) {
+					if (this.character) this.character.say(m.text);
+				} else if (this.remotes.has(m.from)) this.remotes.get(m.from).character.say(m.text);
+				return;
 			case S.STATS: {
 				const p = this.players.get(m.id);
 				if (p) p.stats = m.stats;
@@ -306,7 +404,7 @@ export class GameView {
 		const character = new Character({ name: p.name, appearance: p.appearance, loadPicture: this.loadPicture, loadAccessory: this.loadAccessory });
 		character.root.position.set(p.position[0], p.position[1], p.position[2]);
 		this.world.scene.add(character.root);
-		this.remotes.set(p.id, { character, samples: [] });
+		this.remotes.set(p.id, { id: p.id, character, samples: [] });
 	}
 
 	onWelcome(m) {
@@ -364,6 +462,16 @@ export class GameView {
 
 		const meInfo = this.players.get(this.me.id);
 		const dead = meInfo && meInfo.health <= 0;
+		if (dead && !this.wasDead) sounds.die();
+		this.wasDead = dead;
+		if (this.camYawTarget !== undefined) {
+			const d = this.camYawTarget - this.camYaw;
+			this.camYaw += d * Math.min(1, dt * 12);
+			if (Math.abs(d) < 0.001) {
+				this.camYaw = this.camYawTarget;
+				this.camYawTarget = undefined;
+			}
+		}
 
 		// input -> wanted direction relative to the camera
 		const typing = document.activeElement === this.chatInput || !this.menu.classList.contains('hidden');
@@ -384,7 +492,9 @@ export class GameView {
 		const settings = { ...this.settings, walkSpeed: this.walkSpeed, jumpPower: this.jumpPower };
 		this.accum += dt;
 		while (this.accum >= STEP) {
+			const wasGrounded = this.local.grounded;
 			physics.stepCharacter(this.collision, this.local, { move, jump }, settings, STEP);
+			if (wasGrounded && jump && !this.local.grounded && this.local.velocity[1] > 0) sounds.jump();
 			this.accum -= STEP;
 		}
 		const moving = Math.hypot(move[0], move[1]) > 0.01;
@@ -425,7 +535,10 @@ export class GameView {
 			const k = b.t > a.t ? Math.max(0, Math.min(1, (renderT - a.t) / (b.t - a.t))) : 1;
 			r.character.root.position.set(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k, a.z + (b.z - a.z) * k);
 			r.character.root.rotation.y = lerpAngle(a.yaw, b.yaw, k);
+			if (b.state === 'dead' && r.character.state !== 'dead') sounds.die();
 			r.character.animate(b.state, dt);
+			const info = this.players.get(r.id);
+			if (info && info.maxHealth) r.character.setHealth(info.health / info.maxHealth);
 		}
 
 		// camera: orbit behind the head, pulled in when a wall is in the way
@@ -435,7 +548,7 @@ export class GameView {
 		if (dist > 1) {
 			this.raycaster.set(focus, dir);
 			this.raycaster.far = dist;
-			const hits = this.raycaster.intersectObjects(this.world.group.children, false).filter((h) => h.object.material.opacity > 0.5);
+			const hits = this.raycaster.intersectObjects(this.world.group.children, false).filter((h) => meshOpacity(h.object) > 0.5);
 			if (hits.length) dist = Math.max(0.5, hits[0].distance - 0.4);
 		}
 		this.camera.position.copy(focus).addScaledVector(dir, dist);
@@ -469,6 +582,14 @@ export class GameView {
 }
 
 const round = (n) => Math.round(n * 100) / 100;
+
+// classic chat: each player's name gets one of a few bright colours, picked from the name
+const NAME_COLORS = ['#fd2943', '#01a2ff', '#02b857', '#a75eb8', '#f58225', '#f5cd30', '#e8b8c8', '#d7c59a'];
+function nameColor(name) {
+	let h = 0;
+	for (const ch of name) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+	return NAME_COLORS[h % NAME_COLORS.length];
+}
 
 function lerpAngle(a, b, t) {
 	let d = b - a;
