@@ -703,11 +703,23 @@ async function start(flags, page = null) {
 	}
 	if (want.gameServer) {
 		if (!exists(path.join(DIR.engine, 'node_modules', 'fengari')) || !exists(path.join(DIR.gameServer, 'node_modules', 'ws'))) warn('Game server packages are missing - run "node app.js setup". Skipping it.');
-		else services.push(new Service({
-			name: 'games', color: c.green,
-			cmd: process.execPath, args: [path.join('src', 'manager.js')], cwd: DIR.gameServer,
-			env: { NODE_ENV: 'production' },
-		}));
+		else {
+			// The game server fetches places and checks joins on the website, so it must use the port the website
+			// runs on now (config.json only got the port from setup time) and the same secret.
+			const website = `http://127.0.0.1:${launcher.websitePort}`;
+			const gs = exists(FILE.gameServerConfig) ? readJson(FILE.gameServerConfig) : {};
+			if (gs.website !== website || gs.authorization !== settings.GameServerAuthorization) {
+				gs.website = website;
+				gs.authorization = settings.GameServerAuthorization;
+				writeJson(FILE.gameServerConfig, gs);
+				ok(`game server reaches the website at ${website}`);
+			}
+			services.push(new Service({
+				name: 'games', color: c.green,
+				cmd: process.execPath, args: [path.join('src', 'manager.js')], cwd: DIR.gameServer,
+				env: { NODE_ENV: 'production', RER_GS_WEBSITE: website },
+			}));
+		}
 	}
 
 	if (page) await page.close(); // free the site's port for the website
