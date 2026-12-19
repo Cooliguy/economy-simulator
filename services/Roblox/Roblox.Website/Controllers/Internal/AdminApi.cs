@@ -976,7 +976,7 @@ public class AdminApiController : ControllerBase
         // First, refund the user
         await services.economy.IncrementCurrency(CreatorType.User, userId, transaction.currencyType, transaction.amount);
         // transfer the uaid
-        var bd = await services.users.GetUserIdFromUsername("BadDecisions");
+        var bd = await services.users.GetHoldingUserId();
         if (transaction.userAssetId != 0 && transaction.userAssetId != null)
         {
             await db.ExecuteAsync("UPDATE user_asset SET user_id = :bd WHERE id = :id", new
@@ -1414,7 +1414,7 @@ public class AdminApiController : ControllerBase
         // temporary
         if (!StaffFilter.IsOwner(userSession.userId))
             throw new StaffException("Cannot give remove items from this user");
-        var transferTo = await services.users.GetUserIdFromUsername("BadDecisions");
+        var transferTo = await services.users.GetHoldingUserId();
         var affected = await db.ExecuteAsync(
             "UPDATE user_asset SET price = 0, user_id = :new_user_id, updated_at = now() WHERE user_id = :old_user_id AND user_asset.id = :user_asset_id",
             new
@@ -1439,7 +1439,7 @@ public class AdminApiController : ControllerBase
     [HttpGet("assets/giveitem-circ"), StaffFilter(Access.GiveUserItem)]
     public async Task<IEnumerable<StaffUserAssetTrackEntry>> GetGiveItemCirc(long assetId, int limit)
     {
-        var transferTo = await services.users.GetUserIdFromUsername("BadDecisions");
+        var transferTo = await services.users.GetHoldingUserId();
         return (await db.QueryAsync<StaffUserAssetTrackEntry>(
             "SELECT user_asset.id, user_asset.asset_id as assetId, user_asset.user_id as userId, u.username, user_asset.serial FROM user_asset INNER JOIN \"user\" u ON u.id = user_asset.user_id INNER JOIN \"user_ban\" ub ON ub.user_id = user_asset.user_id WHERE user_asset.asset_id = :asset_id AND ((u.status = :status AND ub.created_at <= :time_sub) OR u.id = :bad) AND user_asset.user_id != 1 ORDER BY user_asset.serial DESC NULLS LAST LIMIT :limit",
             new

@@ -157,7 +157,7 @@ public class UsersService : ServiceBase, IService
             throw new AccountLastOnlineTooRecentlyException();
         }
         var newUsername = "[ Account Deleted (" + userId + ") ]";
-        var transferId = await GetUserIdFromUsername("BadDecisions");
+        var transferId = await GetHoldingUserId();
         await InTransaction(async _ =>
         {
             // Delete user
@@ -221,6 +221,22 @@ public class UsersService : ServiceBase, IService
             // todo: should we delete transaction? not the entire data, but like clear the user_id or something?
             return 0;
         });
+    }
+
+    /// <summary>
+    /// The account that keeps items taken away from players (the original site's "BadDecisions"). RE:R sites
+    /// don't have one, so then it is 0: the item is kept by nobody (the row and its history stay).
+    /// </summary>
+    public async Task<long> GetHoldingUserId()
+    {
+        try
+        {
+            return await GetUserIdFromUsername("BadDecisions");
+        }
+        catch (RecordNotFoundException)
+        {
+            return 0;
+        }
     }
 
     public async Task<long> GetUserIdFromUsername(string username)
