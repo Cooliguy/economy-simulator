@@ -10,6 +10,7 @@ import redirectIfNotEqual from "../../lib/redirectIfNotEqual";
 import {getItemDetails, getItemUrl, getProductInfoLegacy, itemNameToEncodedName} from "../../services/catalog";
 import { getGameUrl, multiGetPlaceDetails, multiGetUniverseDetails } from "../../services/games";
 import {useRouter} from "next/dist/client/router";
+import { pageTitle } from "../../lib/brand";
 
 const getUrlForAssetType = ({ assetTypeId, assetId, name }) => {
   if (assetTypeId === 9) {
@@ -174,7 +175,7 @@ export async function getServerSideProps({ query, res, req }) {
     props: {
       assetId,
       name,
-      title: info.Name + ' - ROBLOX'
+      title: pageTitle(info.Name)
     },
   };
 }

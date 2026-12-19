@@ -22,6 +22,7 @@
 	import AssetReRender from "./pages/AssetReRender.svelte";
 	import UpdateAssetProduct from "./pages/UpdateAssetProduct.svelte";
 	import CreateClothing from "./pages/CreateClothing.svelte";
+	import CopyMyRobloxItem from "./pages/CopyMyRobloxItem.svelte";
 	import CopyRobloxClothing from "./pages/CopyRobloxClothing.svelte";
 	import AssetApproval from "./pages/AssetApproval.svelte";
 	import ManageUsernames from "./pages/ManageUsernames.svelte";
@@ -41,6 +42,9 @@ import AbuseReports from "./pages/AbuseReports.svelte";
 import ResolveAsset from "./pages/ResolveAsset.svelte";
 import CopyRobloxBundle from "./pages/CopyRobloxBundle.svelte";
 import Permissions from "./pages/Permissions.svelte";
+import GrantEventRobux from "./pages/GrantEventRobux.svelte";
+import BanAppeals from "./pages/BanAppeals.svelte";
+import ModerationQueue from "./pages/ModerationQueue.svelte";
 	// import 'bootstrap';
 
 	var pushState = history.pushState;
@@ -69,6 +73,15 @@ import Permissions from "./pages/Permissions.svelte";
 		</Route>
 		<Route path="/admin/manage-badges-user/:userId" let:params>
 			<ManageUserBadges userId={params.userId} />
+		</Route>
+		<Route path="/admin/events/grant-robux">
+			<GrantEventRobux />
+		</Route>
+		<Route path="/admin/appeals">
+			<BanAppeals />
+		</Route>
+		<Route path="/admin/moderation/flags">
+			<ModerationQueue />
 		</Route>
 		<Route path="/admin/manage-robux-user/:userId" let:params>
 			<ManageUserRobux userId={params.userId} />
@@ -120,6 +133,9 @@ import Permissions from "./pages/Permissions.svelte";
 		</Route>
 		<Route path="/admin/asset/create/clothing">
 			<CreateClothing />
+		</Route>
+		<Route path="/admin/asset/copy-mine">
+			<CopyMyRobloxItem />
 		</Route>
 		<Route path="/admin/asset/copy">
 			<CopyRobloxClothing />

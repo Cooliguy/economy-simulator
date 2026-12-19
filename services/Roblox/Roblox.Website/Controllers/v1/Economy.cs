@@ -173,7 +173,7 @@ public class EconomyControllerV1 : ControllerBase
                 throw new BadRequestException(0, "Price has changed");
             // Confirm user has enough robux
             if (details.price > userBalance.robux)
-                throw new BadRequestException(0, "Not enough robux");
+                throw new BadRequestException(0, "Not enough Rebux");
         }
         else
         {

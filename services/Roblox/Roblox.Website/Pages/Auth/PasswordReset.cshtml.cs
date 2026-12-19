@@ -125,8 +125,7 @@ public class PasswordReset : RobloxPageModel
                 return new PageResult();
             }
             // check captcha
-            var userIp = Roblox.Website.Controllers.ControllerBase.GetRequesterIpRaw(HttpContext);
-            if (!await HCaptcha.IsValid(userIp, hCaptchaResponse))
+            if (!await HCaptcha.IsValid(hCaptchaResponse))
             {
                 errorMessage = "Your captcha could not be verified. Please try again.";
                 return new PageResult();

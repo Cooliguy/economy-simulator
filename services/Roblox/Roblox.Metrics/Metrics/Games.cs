@@ -55,24 +55,24 @@ public static class GameMetrics
             .Timestamp(DateTime.UtcNow, WritePrecision.Ns));
     }
 
-    public static async Task ReportRccAuthorizationFailure(string rawUrl, string providedAuthorization, string rawIpAddress)
+    public static async Task ReportRccAuthorizationFailure(string rawUrl, string ipHash)
     {
-        // Raw IP is so we can track down the server that is running the wrong binary or config or whatever.
-        // It is extremely unlikely an unsuspecting user will reach this endpoint.
+        // Retro Economy: Redux privacy policy - only the keyed IP hash is recorded, never the raw IP. Game
+        // servers can still be told apart (each server has a stable hash).
         await RobloxInfluxDb.WritePointAsync(PointData
             .Measurement("RccAuthorizationFailure")
             .Field("url", rawUrl)
-            .Field("ipAddress", rawIpAddress)
+            .Field("ipHash", ipHash)
             // .Field("providedAuthorization", providedAuthorization)
             .Timestamp(DateTime.UtcNow, WritePrecision.Ns)
         );
     }
 
-    public static void ReportTicketErrorUserIdNotMatchingTicket(string rawTicket, long ticketUserId, long providedUserId)
+    public static void ReportTicketErrorUserIdNotMatchingTicket(long ticketUserId, long providedUserId)
     {
+        // The raw join ticket is a bearer credential, so it is not recorded.
         RobloxInfluxDb.WritePointInBackground(PointData
                 .Measurement("TicketErrorUserIdNotMatchingTicket")
-                .Field("ticket", rawTicket)
                 .Field("ticketUserId", ticketUserId)
                 .Field("providedUserId", providedUserId)
                 .Timestamp(DateTime.UtcNow, WritePrecision.Ns)

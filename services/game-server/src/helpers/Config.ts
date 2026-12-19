@@ -16,6 +16,9 @@ const conf: Readonly<IWebsiteConfiguration> = JSON.parse(require('fs').readFileS
 export default conf;
 
 assert(typeof conf.authorization, 'string');
+if (conf.authorization.length < 32 || conf.authorization.includes('CHANGE_ME')) {
+	throw new Error('config.json: authorization must be a random secret of at least 32 characters');
+}
 assert(typeof conf.baseUrl, 'string');
 assert(typeof conf.rccPort, 'number');
 assert(typeof conf.port, 'number');

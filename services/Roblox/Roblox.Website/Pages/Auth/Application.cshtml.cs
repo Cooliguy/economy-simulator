@@ -249,8 +249,7 @@ public class Application : RobloxPageModel
 #endif
 
         // Check captcha last
-        var userIp = ControllerBase.GetRequesterIpRaw(HttpContext);
-        if (!await HCaptcha.IsValid(userIp, hCaptchaResponse))
+        if (!await HCaptcha.IsValid(hCaptchaResponse))
         {
             errorMessage = "Your captcha could not be verified. Please try again.";
             return new PageResult();

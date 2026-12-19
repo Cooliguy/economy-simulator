@@ -27,12 +27,13 @@
 	<div class="row">
 		<div class="col-12">
 			<h1>Manage Currency</h1>
+			<p>For event, tournament and seasonal rewards use <a href="/admin/events/grant-robux">Grant Event Rebux</a> so the award shows up in the event audit log.</p>
 			{#if errorMessage}
 				<p class="err">{errorMessage}</p>
 			{/if}
 		</div>
 		<div class="col-12">
-			<label for="message-subject">Robux Amount</label>
+			<label for="message-subject">Rebux Amount</label>
 			<input type="text" class="form-control" id="robux-amount" {disabled} />
 		</div>
 		<div class="col-12 mt-4">
@@ -61,14 +62,14 @@
 						.finally(() => {
 							disabled = false;
 						});
-				}}>Give Robux</button
+				}}>Give Rebux</button
 			>
 		</div>
 		<div class="col-12 mt-4 mb-4">
 			<hr />
 		</div>
 		<div class="col-12">
-			<label for="message-subject">Tickets Amount</label>
+			<label for="message-subject">Tix Amount</label>
 			<input type="text" class="form-control" id="tickets-amount" {disabled} />
 		</div>
 		<div class="col-12 mt-4">
@@ -97,7 +98,7 @@
 						.finally(() => {
 							disabled = false;
 						});
-				}}>Give Tickets</button
+				}}>Give Tix</button
 			>
 		</div>
 	</div>

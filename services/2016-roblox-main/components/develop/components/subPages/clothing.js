@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createUseStyles } from "react-jss";
-import { getBaseUrl, getFullUrl } from "../../../../lib/request";
 import { getCreatedItems, uploadAsset } from "../../../../services/develop";
 import AuthenticationStore from "../../../../stores/authentication";
 import ActionButton from "../../../actionButton";
@@ -12,28 +11,38 @@ const detailsMap = {
     namePlural: 'T-Shirts',
     title: 'a T-Shirt',
     templateUrl: '',
-    fileLabel: 'image',
+    fileLabel: '.png or .jpeg',
+    help: 'Your picture is shown on the front of the torso, over any shirt.',
   },
   11: {
     name: 'Shirt',
     namePlural: 'Shirts',
     title: 'a Shirt',
-    templateUrl: `${getFullUrl('rbxcdn', `/static/images/Template-Shirts-R15_07262019.png`)}`,
-    fileLabel: 'image',
+    templateUrl: '/img/clothing-template.png',
+    fileLabel: '585 x 559 .png',
+    help: 'Draw your shirt on the template: the torso panels and both arms. Leave parts transparent to show the body colour.',
   },
   12: {
     name: 'Pants',
     namePlural: 'pants',
     title: 'Pants',
-    templateUrl: `${getFullUrl('rbxcdn', `/static/images/Template-Shirts-R15_07262019.png`)}`,
-    fileLabel: 'image',
+    templateUrl: '/img/clothing-template.png',
+    fileLabel: '585 x 559 .png',
+    help: 'Pants use the same template as shirts: the torso panels and both legs. Shirts are drawn over pants on the torso.',
+  },
+  18: {
+    name: 'Face',
+    namePlural: 'faces',
+    title: 'a Face',
+    fileLabel: '.png (square, 32 to 1024 pixels)',
+    help: 'Your picture goes on the front of the head. Use a transparent background so the skin colour shows through.',
   },
   3: {
     name: 'Audio',
     namePlural: 'audio',
     title: 'Audio',
     fileLabel: '.mp3 or .ogg file',
-    subtext: `Audio uploads cost 350 Robux regardless of size, however this will change in the future. Audio uploads must be less than 7 minutes and smaller than 19.5 MB.`,
+    subtext: `Audio uploads cost 350 Rebux regardless of size, however this will change in the future. Audio uploads must be less than 7 minutes and smaller than 19.5 MB.`,
   },
   1: {
     name: 'Image',
@@ -111,9 +120,8 @@ const Clothing = props => {
   if (!details) return null;
   return <div className='row'>
     <div className='col-12'>
-      <h2>Create {details.title} {!details.subtext ? <span className={s.subtext}>Don't know how? <a href='https://developer.roblox.com/articles/How-to-Make-Shirts-and-Pants-for-Roblox-Characters'>Click Here</a></span> : null}
-
-      </h2>
+      <h2>Create {details.title}</h2>
+      {details.help ? <p>{details.help} Uploads are checked by staff before anyone can see them.</p> : null}
 
       {details.subtext ? <p>{details.subtext}</p> : null}
     </div>

@@ -87,9 +87,9 @@ const TradeItem = props => {
         {props.name}
       </a>
     </p>}
-    {props.robux && <p className={`text-center`}>{props.robux} Robux</p>}
+    {props.robux && <p className={`text-center`}>{props.robux} Rebux</p>}
     <div className={s.imageWrapper}>
-      {props.robux && <img src='/img/test.png' alt='Robux Image'/>}
+      {props.robux && <img src='/img/test.png' alt='Rebux Image'/>}
       {props.assetId && <ItemImage className='pt-1' id={props.assetId}/>}
     </div>
     {expanded && props.serialNumber && <p className={labelStyles.rapText + ' ' + labelStyles.serialText}>#{props.serialNumber}/{props.assetStock || '-'}</p>}

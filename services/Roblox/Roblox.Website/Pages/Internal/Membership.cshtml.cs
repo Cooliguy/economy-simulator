@@ -26,7 +26,7 @@ public class Membership : RobloxPageModel
             return;
         await services.users.InsertOrUpdateMembership(userSession.userId, membershipType);
         var metadata = MembershipMetadata.GetMetadata(membershipType);
-        successMessage = "Membership successfully changed to " + metadata.displayName + ". You will now receive "  + metadata.dailyRobux + " Robux each day.";
+        successMessage = "Membership successfully changed to " + metadata.displayName + ".";
         existingMembershipType = membershipType;
     }
 }

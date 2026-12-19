@@ -27,7 +27,7 @@ public class Captcha : RobloxPageModel
             return Page();
         }
 
-        var result = await Roblox.Libraries.Captcha.HCaptcha.IsValid(rawIpAddress, hCaptchaResponse);
+        var result = await Roblox.Libraries.Captcha.HCaptcha.IsValid(hCaptchaResponse);
         if (result)
         {
             var ua = HttpContext.Request.Headers.UserAgent;

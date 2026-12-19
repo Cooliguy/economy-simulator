@@ -29,6 +29,19 @@ public class GameServerService : ServiceBase
         jwtKey = newJwtKey;
     }
 
+    /// <summary>
+    /// game-servers.json "ip" entries may be "127.0.0.1:3189" or "http://127.0.0.1:3189": returns { host, port }.
+    /// </summary>
+    public static string[] SplitHostPort(string entry)
+    {
+        var s = entry.Trim();
+        var scheme = s.IndexOf("://", StringComparison.Ordinal);
+        if (scheme >= 0) s = s[(scheme + 3)..];
+        s = s.TrimEnd('/');
+        var colon = s.LastIndexOf(':');
+        return colon < 0 ? new[] { s, "80" } : new[] { s[..colon], s[(colon + 1)..] };
+    }
+
     private string HashIpAddress(string hashedIpAddress)
     {
         return hasher.Hash(hashedIpAddress);
@@ -135,40 +148,56 @@ public class GameServerService : ServiceBase
         {
             id = placeId,
         });
-        // give ticket to creator
+        // Pay the creator (user or group) once per unique visitor per day. Self-visits never pay.
+        await RewardCreatorForVisit(userId, placeId);
+    }
+
+    /// <summary>
+    /// Retro Economy: Redux creator reward. Pays <see cref="EconomyConfiguration.CreatorTixPerUniqueVisit"/> Tix to
+    /// the game's creator the first time each player visits in a UTC day. Deduplicated by a unique index on
+    /// place_visit_reward so concurrent joins can't double-pay.
+    /// </summary>
+    private async Task RewardCreatorForVisit(long visitorUserId, long placeId)
+    {
+        var amount = Configuration.Economy.CreatorTixPerUniqueVisit;
+        if (amount <= 0) return;
+
+        using var assets = ServiceProvider.GetOrCreate<AssetsService>(this);
+        var placeDetails = await assets.GetAssetCatalogInfo(placeId);
+        long? ownerUserId = placeDetails.creatorType == CreatorType.User
+            ? placeDetails.creatorTargetId
+            : await db.QuerySingleOrDefaultAsync<long?>("SELECT user_id FROM \"group\" WHERE id = :id",
+                new { id = placeDetails.creatorTargetId });
+
+        if (!EconomyRewards.ShouldPayCreatorForVisit(visitorUserId, ownerUserId, Configuration.Economy))
+            return;
+
         await InTransaction(async _ =>
         {
-            using var assets = ServiceProvider.GetOrCreate<AssetsService>(this);
-            var placeDetails = await assets.GetAssetCatalogInfo(placeId);
+            var inserted = await db.ExecuteAsync(
+                "INSERT INTO place_visit_reward (place_id, visitor_user_id, visit_day) VALUES (:place_id, :visitor_user_id, (now() AT TIME ZONE 'utc')::date) ON CONFLICT DO NOTHING",
+                new
+                {
+                    place_id = placeId,
+                    visitor_user_id = visitorUserId,
+                });
+            if (inserted == 0)
+                return 0; // already paid for this visitor today
+
             using var ec = ServiceProvider.GetOrCreate<EconomyService>(this);
-            if (placeDetails.creatorType == CreatorType.Group)
+            await ec.IncrementCurrency(placeDetails.creatorType, placeDetails.creatorTargetId, CurrencyType.Tickets, amount);
+            var isGroup = placeDetails.creatorType == CreatorType.Group;
+            await InsertAsync("user_transaction", new
             {
-                await InsertAsync("user_transaction", new
-                {
-                    amount = 10,
-                    currency_type = CurrencyType.Tickets,
-                    user_id_one = (long?)null,
-                    user_id_two = userId,
-                    group_id_one = placeDetails.creatorTargetId,
-                    type = PurchaseType.PlaceVisit,
-                    // store id of the game as well
-                    asset_id = placeId,
-                });
-            }
-            else
-            {
-                await ec.IncrementCurrency(placeDetails.creatorTargetId, CurrencyType.Tickets, 1);
-                await InsertAsync("user_transaction", new
-                {
-                    amount = 10,
-                    currency_type = CurrencyType.Tickets,
-                    user_id_one = placeDetails.creatorTargetId,
-                    user_id_two = userId,
-                    type = PurchaseType.PlaceVisit,
-                    // store id of the game as well
-                    asset_id = placeId,
-                });
-            }
+                amount,
+                currency_type = CurrencyType.Tickets,
+                user_id_one = isGroup ? (long?)null : placeDetails.creatorTargetId,
+                user_id_two = visitorUserId,
+                group_id_one = isGroup ? placeDetails.creatorTargetId : (long?)null,
+                type = PurchaseType.PlaceVisit,
+                // store id of the game as well
+                asset_id = placeId,
+            });
 
             return 0;
         });
@@ -196,25 +225,29 @@ public class GameServerService : ServiceBase
                 id = latestSession.id,
             });
             
-            if (latestSession.createdAt.Year != DateTime.UtcNow.Year) return;
-            
-            var playTimeMinutes = (long)Math.Truncate((DateTime.UtcNow - latestSession.createdAt).TotalMinutes);
-            var earnedTickets = Math.Min(playTimeMinutes * 10, 60); // temp cap, might reduce in the future?
-            // cap is 10k tickets per 12 hours (about 1k robux)
-            const long maxEarningsPerPeriod = 10000;
+            // Only pay for time spent on a game server that is actually alive (it pings us at least once a minute).
+            // This stops "leave" reports for long-dead servers from paying out for hours of phantom playtime.
+            var lastPing = await db.QuerySingleOrDefaultAsync<DateTime?>(
+                "SELECT updated_at FROM asset_server WHERE id = :id::uuid", new { id = serverId });
+            if (lastPing == null || lastPing.Value < DateTime.UtcNow.Subtract(TimeSpan.FromMinutes(3)))
+                return;
+
+            var sessionLength = DateTime.UtcNow - latestSession.createdAt;
+            long earnedLast24Hours;
             using (var ec = ServiceProvider.GetOrCreate<EconomyService>(this))
             {
-                var earningsToday =
-                    await ec.CountTransactionEarningsOfType(userId, PurchaseType.PlayingGame, null, TimeSpan.FromHours(12));
-                
-                if (earningsToday >= maxEarningsPerPeriod)
-                    return;
+                earnedLast24Hours =
+                    await ec.CountTransactionEarningsOfType(userId, PurchaseType.PlayingGame, null, TimeSpan.FromHours(24));
             }
+
+            var earnedTickets = EconomyRewards.CalculatePlaytimeTix(sessionLength, earnedLast24Hours, Configuration.Economy);
+            if (earnedTickets <= 0)
+                return;
             
             await InTransaction(async _ =>
             {
                 using var ec = ServiceProvider.GetOrCreate<EconomyService>(this);
-                await ec.IncrementCurrency(userId, CurrencyType.Tickets, earnedTickets);
+                await ec.IncrementCurrency(CreatorType.User, userId, CurrencyType.Tickets, earnedTickets);
                 await InsertAsync("user_transaction", new
                 {
                     amount = earnedTickets,
@@ -291,7 +324,7 @@ public class GameServerService : ServiceBase
         {
             await OnPlayerLeave(futureOrphan.userId, (long)data.asset_id, serverId);
         }
-        var split = ((string) data.server_connection).Split(":");
+        var split = SplitHostPort((string) data.server_connection);
         await PostToGameServer<GameServerEmptyResponse>(split[0], split[1], "shutdown", new List<dynamic> { serverId });
     }
 
@@ -388,7 +421,7 @@ public class GameServerService : ServiceBase
         var getServerDataTasks = new List<Task<GameServerInfoResponse?>>();
         foreach (var entry in Configuration.GameServerIpAddresses)
         {
-            var data = entry.ip.Split(":");
+            var data = SplitHostPort(entry.ip);
             var ip = data[0];
             var port = data[1];
             getServerDataTasks.Add(GetGameServerInfo(ip, port));
@@ -442,7 +475,7 @@ public class GameServerService : ServiceBase
                     serversToDelete.updatedAt <= DateTime.UtcNow.Subtract(TimeSpan.FromMinutes(5)))
                 {
                     Writer.Info(LogGroup.GameServerJoin, "closing server with id={0} due to it being last updated over 5 minutes ago or not existing. updatedAt={1}", runningPlace.id, serversToDelete?.updatedAt);
-                    var ipPort = entry.ip.Split(":");
+                    var ipPort = SplitHostPort(entry.ip);
                     Roblox.Metrics.GameMetrics.ReportServerShutdownWithoutDatabaseEntry(entry.ip,
                         runningPlace.placeId);
                     // Either server doesn't exist, or the server wasn't deleted when it should have been. release it.
@@ -478,7 +511,7 @@ public class GameServerService : ServiceBase
         Writer.Info(LogGroup.GameServerJoin, "Least loaded server is {0} with {1} games running", serverData[0].Item2.ip, serverData[0].Item1!.data.Count());
         foreach (var (serverInfo, entry) in serverData)
         {
-            var data = entry.ip.Split(":");
+            var data = SplitHostPort(entry.ip);
             var ip = data[0];
             var port = data[1];
             var runningCount = serverInfo!.data.Count();
@@ -549,7 +582,7 @@ public class GameServerService : ServiceBase
 
         foreach (var entry in Configuration.GameServerIpAddresses)
         {
-            var data = entry.ip.Split(":");
+            var data = SplitHostPort(entry.ip);
             var ip = data[0];
             var port = data[1];
             try

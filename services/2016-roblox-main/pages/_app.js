@@ -18,6 +18,7 @@ import GlobalAlert from '../components/globalAlert';
 import ThumbnailStore from "../stores/thumbnailStore";
 import getFlag from "../lib/getFlag";
 import Chat from "../components/chat";
+import { pageTitle } from "../lib/brand";
 
 if (typeof window !== 'undefined') {
   console.log(String.raw`
@@ -35,12 +36,10 @@ if (typeof window !== 'undefined') {
      Keep your account safe! Do not paste any text here.
 
      If someone is asking you to paste text here then you're
-     giving someone access to your account, your gear, and
-     your ROBUX.
+     giving someone access to your account, your gear, your
+     Rebux (R$) and your Tix (T$).
 
-     To learn more about keeping your account safe you can go to
-
-     https://en.help.roblox.com/hc/en-us/articles/203313380-Account-Security-Theft-Keeping-your-Account-Safe-`);
+     Staff will never ask for your password or for you to paste code here.`);
 }
 
 function RobloxApp({ Component, pageProps }) {
@@ -60,7 +59,11 @@ function RobloxApp({ Component, pageProps }) {
     <Head>
       <link rel="preconnect" href="https://fonts.googleapis.com" />
       <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin={''} />
-      <title>{pageProps.title || 'ROBLOX'}</title>
+      <title>{pageProps.title || pageTitle()}</title>
+      <link rel="icon" href="/favicon.ico" sizes="any" />
+      <link rel="icon" type="image/png" sizes="32x32" href="/img/brand/favicon-32.png" />
+      <link rel="apple-touch-icon" href="/img/brand/apple-touch-icon.png" />
+      <meta name="theme-color" content="#161f29" />
       <link rel='icon' type="image/vnd.microsoft.icon" href='/favicon.ico' />
       <meta name='viewport' content='width=device-width, initial-scale=1' />
     </Head>

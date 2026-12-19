@@ -547,67 +547,25 @@ public class AvatarService : ServiceBase, IService
             throw new RobloxException(400, 0, "One or more assets are invalid");
         // Now, update the avatar. This returns a hash
         var avatarHash = await UpdateUserAvatar(userId, colors, assetIds);
-        // Get our image urls
-        var thumbnailUrl = $"/images/thumbnails/{avatarHash}_thumbnail.png";
-        var headshotUrl = $"/images/thumbnails/{avatarHash}_headshot.png";
-        if (!forceRedraw)
-        {
-            // Check if the hash exists already - If they do, we can skip rendering!
-            if (File.Exists(Configuration.PublicDirectory + thumbnailUrl) &&
-                File.Exists(Configuration.PublicDirectory + headshotUrl))
-            {
-                // Since both files exist, we can just update the URL and exit
-                await UpdateUserAvatarImages(userId, headshotUrl, thumbnailUrl);
-                return;
-            }
-        }
-
-        // We have to call render library now.
-        // Set image urls to null:
-        await UpdateUserAvatarImages(userId, null, null);
-        // Create request
-        var extendedAssetDetails = await assets.MultiGetInfoById(assetIds);
-        var request = new Roblox.Rendering.AvatarData()
-        {
-            userId = userId,
-            assets = extendedAssetDetails.Select(c => new AvatarAssetEntry()
-            {
-                id = c.id,
-                assetType = new AvatarAssetTypeEntry()
-                {
-                    id = (int) c.assetType,
-                },
-            }),
-            bodyColors = new AvatarBodyColors()
-            {
-                headColorId = colors.headColorId,
-                torsoColorId = colors.torsoColorId,
-                leftArmColorId = colors.leftArmColorId,
-                rightArmColorId = colors.rightArmColorId,
-                leftLegColorId = colors.leftLegColorId,
-                rightLegColorId = colors.rightLegColorId,
-            },
-            playerAvatarType = "R6",
-        };
-        // Sane timeout of 2 minutes. If a render takes longer than this, something's probably broken
-        using var cancellation = new CancellationTokenSource();
-        cancellation.CancelAfter(TimeSpan.FromMinutes(2));
-        // Make both requests at once
-        var result = await Task.WhenAll(new List<Task<Stream>>()
-        {
-            CommandHandler.RequestPlayerHeadshot(request, cancellation.Token),
-            CommandHandler.RequestPlayerThumbnail(request, cancellation.Token),
-        });
-        var headshotStream = result[0];
-        var thumbnailStream = result[1];
-        // Write the files
-        await using (var fileStream = File.Create(Configuration.PublicDirectory + headshotUrl))
+        // Draw both pictures with RE:R's own renderer (body colours, face, shirt, pants and t-shirt). It is quick, so
+        // it always draws: a face or shirt approved by staff since the last time then shows up too. The file names
+        // include the picture's own hash, so browsers never keep an old picture.
+        using var rer = ServiceProvider.GetOrCreate<RerGameService>(this);
+        var (thumbnailBytes, headshotBytes) = await rer.RenderAvatar(userId);
+        var pictureHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(thumbnailBytes.Concat(headshotBytes).ToArray()))[..12].ToLowerInvariant();
+        var thumbnailUrl = $"/images/thumbnails/{avatarHash}_{pictureHash}_thumbnail.png";
+        var headshotUrl = $"/images/thumbnails/{avatarHash}_{pictureHash}_headshot.png";
+        // Saved where the website serves /images/thumbnails from.
+        Directory.CreateDirectory(Configuration.ThumbnailsDirectory);
+        var headshotStream = new MemoryStream(headshotBytes);
+        var thumbnailStream = new MemoryStream(thumbnailBytes);
+        await using (var fileStream = File.Create(Path.Combine(Configuration.ThumbnailsDirectory, Path.GetFileName(headshotUrl))))
         {
             headshotStream.Seek(0, SeekOrigin.Begin);
             await headshotStream.CopyToAsync(fileStream);
         }
 
-        await using (var fileStream = File.Create(Configuration.PublicDirectory + thumbnailUrl))
+        await using (var fileStream = File.Create(Path.Combine(Configuration.ThumbnailsDirectory, Path.GetFileName(thumbnailUrl))))
         {
             thumbnailStream.Seek(0, SeekOrigin.Begin);
             await thumbnailStream.CopyToAsync(fileStream);

@@ -7,6 +7,7 @@ import CatalogPageInput from "../../components/catalogPageInput";
 import CatalogPageNavigation from "../../components/catalogPageNavigation";
 import CatalogPageResults from "../../components/catalogPageResults";
 import CatalogPageStore from "../../stores/catalogPage";
+import { pageTitle } from "../../lib/brand";
 
 const useStyles = createUseStyles({
   title: {
@@ -56,7 +57,7 @@ const CatalogPage = props => {
 
 CatalogPage.getInitialProps = () => {
   return {
-    title: 'Catalog - ROBLOX',
+    title: pageTitle('Catalog'),
   }
 }
 

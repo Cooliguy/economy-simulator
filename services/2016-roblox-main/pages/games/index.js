@@ -1,6 +1,7 @@
 import Games from "../../components/gamesPage"
 import Theme2016 from "../../components/theme2016";
 import GamesPageStore from "../../stores/gamesPage";
+import { pageTitle } from "../../lib/brand";
 
 const GamesPage = props => {
   return <Theme2016>
@@ -13,7 +14,7 @@ const GamesPage = props => {
 export const getStaticProps = () => {
   return {
     props: {
-      title: 'Games - ROBLOX',
+      title: pageTitle('Games'),
     }
   }
 }

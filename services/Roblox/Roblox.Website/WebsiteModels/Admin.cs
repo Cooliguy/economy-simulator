@@ -143,13 +143,16 @@ public class UpdateProductRequest
 public class CreateAssetRequest
 {
     public string name { get; set; } = string.Empty;
-    public string description { get; set; } = string.Empty;
+    public string? description { get; set; }
     public Type assetTypeId { get; set; }
     public Genre genre { get; set; }
     public bool isForSale { get; set; }
     public bool isLimited { get; set; }
     public bool isLimitedUnique { get; set; }
+    /// <summary>Price in Rebux (owner, or staff with SetRobuxPrice).</summary>
     public int? price { get; set; }
+    /// <summary>Price in Tix.</summary>
+    public int? priceTickets { get; set; }
     public int? maxCopies { get; set; }
     public DateTime? offsaleDeadline { get; set; }
     public long? robloxAssetId { get; set; }
@@ -164,9 +167,33 @@ public class CreateClothingRequest
     public Type assetTypeId { get; set; }
     public Genre genre { get; set; }
     public bool isForSale { get; set; }
+    /// <summary>Price in Rebux (owner, or staff with SetRobuxPrice).</summary>
     public int? price { get; set; }
+    /// <summary>Price in Tix.</summary>
+    public int? priceTickets { get; set; }
     public long? robloxAssetId { get; set; }
     public IFormFile? file { get; set; }
+}
+
+/// <summary>Copy My Roblox Item: one of the creator's own Roblox items.</summary>
+public class ImportOwnRobloxItemRequest
+{
+    /// <summary>The item's Roblox link or id.</summary>
+    public string item { get; set; } = string.Empty;
+    public bool isForSale { get; set; }
+    public int? price { get; set; }
+    public int? priceTickets { get; set; }
+    /// <summary>Make it again even if it was already brought over.</summary>
+    public bool force { get; set; }
+}
+
+/// <summary>The owner's settings for Copy My Roblox Item.</summary>
+public class RobloxImportSettingsRequest
+{
+    /// <summary>The Roblox accounts whose items may be copied, like "user:123, group:456".</summary>
+    public string creators { get; set; } = string.Empty;
+    /// <summary>A new Open Cloud API key; null keeps the saved one, "" removes it.</summary>
+    public string? apiKey { get; set; }
 }
 
 public class MigrateItemRequest
@@ -213,4 +240,47 @@ public class RefundTransactionEntry
     public long userId { get; set; }
     public long otherUserId { get; set; }
     public long assetId { get; set; }
+}
+/// <summary>
+/// Who receives an event Robux grant.
+/// </summary>
+public enum EventRobuxTarget
+{
+    /// <summary>Explicit list of user ids and/or usernames.</summary>
+    Users = 1,
+    /// <summary>Everyone currently connected to a game server (optionally only one place).</summary>
+    InGame = 2,
+    /// <summary>Everyone active on the site within the last N minutes.</summary>
+    OnlineRecently = 3,
+}
+
+public class EventRobuxGrantRequest
+{
+    public EventRobuxTarget target { get; set; }
+    public List<long>? userIds { get; set; }
+    public List<string>? usernames { get; set; }
+    /// <summary>For <see cref="EventRobuxTarget.InGame"/>: only players in this place. Null = every game.</summary>
+    public long? placeId { get; set; }
+    /// <summary>For <see cref="EventRobuxTarget.OnlineRecently"/>: activity window in minutes (1-1440).</summary>
+    public int? onlineWithinMinutes { get; set; }
+    public long amount { get; set; }
+    public string? eventName { get; set; }
+    public string? reason { get; set; }
+}
+
+public class ReviewModerationFlagRequest
+{
+    public Roblox.Dto.Moderation.ModerationFlagStatus status { get; set; }
+    public string? note { get; set; }
+}
+
+public class ReviewBanAppealRequest
+{
+    public bool accept { get; set; }
+    public string response { get; set; } = string.Empty;
+}
+
+public class TestTextFilterRequest
+{
+    public string text { get; set; } = string.Empty;
 }

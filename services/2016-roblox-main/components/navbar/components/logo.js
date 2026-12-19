@@ -1,32 +1,59 @@
+import { useEffect, useState } from "react";
 import { createUseStyles } from "react-jss";
 import NavigationStore from "../../../stores/navigation";
+import { BRAND_NAME } from "../../../lib/brand";
+import { getSeason, logoAssets } from "../../../lib/season";
+
+// The artwork is designed for a dark background, so it sits on a dark badge in the (blue/grey) navbar.
+const BADGE_BG = '#161f29';
 
 const useLogoStyles = createUseStyles({
-  imgDesktop: {
-    width: '118px',
-    height: '30px',
-    backgroundImage: `url(/img/roblox_logo.svg)`,
-    backgroundSize: '118px 30px',
+  badge: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '6px',
+    height: '32px',
+    marginTop: '-1px',
+    padding: '2px 8px 2px 4px',
+    borderRadius: '6px',
+    background: BADGE_BG,
+    textDecoration: 'none',
+    width: 'max-content',
+  },
+  desktop: {
     display: 'none',
     '@media(min-width: 1301px)': {
-      display: 'block',
+      display: 'flex',
     },
   },
-  imgMobile: {
-    backgroundImage: `url(/img/logo_R.svg)`,
-    width: '30px',
-    height: '30px',
+  icon: {
+    width: '28px',
+    height: '28px',
     display: 'block',
-    backgroundSize: '30px',
+  },
+  wordmark: {
+    height: '24px',
+    width: 'auto',
+    display: 'block',
+  },
+  mobile: {
+    display: 'block',
+    marginLeft: '40px',
+    width: '32px',
+    height: '32px',
+    padding: '2px',
+    borderRadius: '6px',
+    background: BADGE_BG,
     '@media(min-width: 1301px)': {
       display: 'none',
     },
   },
-  imgMobileWrapper: {
-    marginLeft: '40px',
-  },
   col: {
-    maxWidth: '140px',
+    // size to the logo instead of Bootstrap's 1/6 of the row, so the badge never clips its wordmark
+    flex: '0 0 auto!important',
+    width: 'auto!important',
+    maxWidth: 'none!important',
+    marginRight: '12px',
   },
   openSideNavMobile: {
     display: 'none',
@@ -39,18 +66,29 @@ const useLogoStyles = createUseStyles({
     },
   },
 });
+
 const Logo = () => {
   const s = useLogoStyles();
   const navStore = NavigationStore.useContainer();
+  // Pick the season in the browser (local date). The server render and first paint use the standard logo,
+  // so server and client HTML always match.
+  const [season, setSeason] = useState(null);
+  useEffect(() => {
+    setSeason(getSeason());
+  }, []);
+  const assets = logoAssets(season);
 
   return <div className={`${s.col} col-2 col-lg-2`}>
     <div className={s.openSideNavMobile + ' icon-menu'} onClick={() => {
       navStore.setIsSidebarOpen(!navStore.isSidebarOpen);
     }}></div>
-    <div className={s.imgDesktop}></div>
-    <div className={s.imgMobileWrapper}>
-      <div className={s.imgMobile}></div>
-    </div>
+    <a href='/home' className={`${s.badge} ${s.desktop}`} aria-label={BRAND_NAME + ' home'}>
+      <img className={s.icon} src={assets.icon} alt='' />
+      <img className={s.wordmark} src={assets.wordmark} alt={BRAND_NAME} />
+    </a>
+    <a href='/home' className={s.mobile} aria-label={BRAND_NAME + ' home'}>
+      <img className={s.icon} src={assets.icon} alt={BRAND_NAME} />
+    </a>
   </div>
 }
 

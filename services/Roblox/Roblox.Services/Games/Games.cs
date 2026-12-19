@@ -185,8 +185,8 @@ public class GamesService : ServiceBase, IService
                 sortRequired = false;
                 break;
             default:
-                // popular and default are same
-                query.OrderBy("playerCount DESC, asset_place.visit_count DESC");
+                // popular and default are same; the main map comes first
+                query.OrderBy("(asset.id = " + RerGameService.MainPlaceId + ") DESC, playerCount DESC, asset_place.visit_count DESC");
                 break;
         }
 
@@ -211,6 +211,8 @@ public class GamesService : ServiceBase, IService
             var newResults = result.ToList();
             newResults.Sort((a, b) =>
             {
+                var mainA = a.placeId == RerGameService.MainPlaceId;
+                if (mainA != (b.placeId == RerGameService.MainPlaceId)) return mainA ? -1 : 1;
                 return a.playerCount > b.playerCount ? -1 : a.playerCount == b.playerCount ? 
                     (a.visitCount > b.visitCount ? -1 : a.visitCount == b.visitCount ? 0 : 1) 
                     : 1;

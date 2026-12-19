@@ -36,6 +36,9 @@ const DescriptionEntry = props => {
         noun = props.details.name;
       }
     }
+  } else if (props.transactionType === 'Event Reward') {
+    verb = 'Received';
+    noun = 'Event Reward';
   } else if (props.transactionType === 'Sale') {
     verb = 'Sold';
     if (props.details && props.details.name && !noun) {
@@ -175,6 +178,7 @@ const MyTransactionsTable = props => {
           <option value='commision'>Commisions</option>
           <option value='adrevenue'>Ad Revenue</option>
           <option value='group-payout'>Group Payouts</option>
+          <option value='eventrobux'>Event Rewards</option>
         </select>
       </div>
     </div> : null}

@@ -1,0 +1,39 @@
+// Retro Economy: Redux text filter. Edit freely; reload from the admin panel (Moderation > Reload filter) or restart.
+// Matching ignores case, accents, zero-width characters, look-alike letters, leetspeak (0=o 1=i 3=e 4=a 5=s 7=t @=a $=s)
+// and repeated letters ("fuuuuck"). A run of N identical letters must still appear N times ("nigger" needs "gg").
+//
+//   slurs          - matched ANYWHERE, even across spaces/symbols ("n i g g e r"). Only unambiguous terms belong here.
+//   wholeWordSlurs - slurs that are also parts of normal words, so matched as whole words in posts.
+//   profanity      - matched as whole words in posts. Prefix/suffix "*" to match inside words ("fuck*").
+//   identifierOnly - only checked in usernames/group names (as substrings).
+//   allow          - innocent words removed before matching (fixes false positives such as "Scunthorpe").
+// In usernames, every entry of 4+ letters is also matched as a substring.
+{
+  "slurs": [
+    "nigger", "nigga", "niggah", "faggot", "tranny", "trannies", "wetback", "raghead", "towelhead",
+    "sandnigger", "porchmonkey", "junglebunny", "kyke"
+  ],
+  "wholeWordSlurs": [
+    "fag", "fags", "kike", "kikes", "chink", "chinks", "spic", "spics", "gook", "gooks", "coon", "coons",
+    "beaner", "beaners", "dyke", "dykes", "paki", "pakis", "retard", "retards", "retarded", "negro", "negroes",
+    "shemale", "golliwog"
+  ],
+  "profanity": [
+    "*fuck*", "*fuk", "fck", "fcking", "fuq", "motherfucker", "shit*", "*shit", "bullshit", "bitch*", "cunt*", "cock",
+    "cocks", "cocksucker", "dick", "dicks", "dickhead", "pussy", "pussies", "ass", "asses", "asshole*", "arse",
+    "arsehole", "bastard*", "whore*", "slut*", "porn*", "twat*", "wank*", "cum", "cumming", "jizz", "dildo*",
+    "boob", "boobs", "tits", "titties", "penis", "vagina", "rape", "rapist", "raping", "nazi", "nazis", "kys"
+  ],
+  "identifierOnly": [
+    "hitler", "hitier", "porn", "p0rn", "sex", "nazi", "kkk", "goblina"
+  ],
+  "allow": [
+    "scunthorpe", "penistone", "cockpit", "cockatoo", "cockatiel", "cocktail", "cockroach", "cockerel", "hancock",
+    "peacock", "hitchcock", "woodcock", "shuttlecock", "dickens", "dickinson", "dickson", "benedick", "snigger",
+    "sniggers", "sniggering", "raccoon", "cocoon", "tycoon", "pussycat", "pussywillow", "shiitake", "shitake",
+    "shihtzu", "shitzu", "sussex", "essex", "middlesex", "sextant", "sextet", "sexton", "therapist", "grape", "grapes",
+    "grapefruit", "drape", "drapes", "drapery", "scrape", "scraper", "scraped", "skyscraper", "trapeze", "parapet",
+    "rapeseed", "spice", "spices", "spicy", "spicer", "allspice", "conspicuous", "despicable", "pakistan", "pakistani",
+    "retardant", "arsenal", "arsenic", "swank", "swanky", "montenegro", "negroni"
+  ]
+}

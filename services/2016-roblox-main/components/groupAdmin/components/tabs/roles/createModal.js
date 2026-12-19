@@ -2,7 +2,7 @@ import {useModalStyles} from '../../../../catalogDetailsPage/components/buyItemM
 import authentication from "../../../../../stores/authentication";
 import ActionButton from "../../../../actionButton";
 import useButtonStyles from "../../../../../styles/buttonStyles";
-import Robux from "../../../../catalogDetailsPage/components/robux";
+import Tickets from "../../../../tickets";
 import {useState} from "react";
 import {createRole} from "../../../../../services/groups";
 
@@ -18,8 +18,8 @@ const CreateRoleModal = props => {
   const [rank, setRank] = useState('');
 
   const AfterTransactionBalance = () => {
-    const amt = auth.robux - 25;
-    return <p className={s.footerText}>Your balance after this transaction will be R${amt.toLocaleString()} robux.</p>
+    const amt = (auth.tix || 0) - 25;
+    return <p className={s.footerText}>Your balance after this transaction will be {amt.toLocaleString()} Tix.</p>
   }
 
   return <div className={s.modalBg}>
@@ -39,7 +39,7 @@ const CreateRoleModal = props => {
         <div className='row mt-4'>
           <div className='col-12'>
             {
-              feedback ? <p className='text-danger fw-bold text-center'>{feedback}</p> : <p className='fw-bold text-center'>Purchasing a new RoleSet will cost <Robux inline={true}>25</Robux>.</p>
+              feedback ? <p className='text-danger fw-bold text-center'>{feedback}</p> : <p className='fw-bold text-center'>Purchasing a new RoleSet will cost <Tickets inline={true}>25</Tickets>.</p>
 
             }
 

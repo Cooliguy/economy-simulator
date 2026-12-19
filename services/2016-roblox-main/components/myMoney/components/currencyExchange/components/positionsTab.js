@@ -56,7 +56,7 @@ const PositionsTab = props => {
   return <div className='col-8'>
     <div className='row'>
       <div className={'col-8 ' + s.main}>
-        {count === 0 ? <p className='text-center mt-4'>You do not have any open {currency === 1 ? 'ROBUX' : 'TIX'} trades.</p> :
+        {count === 0 ? <p className='text-center mt-4'>You do not have any open {currency === 1 ? 'REBUX' : 'TIX'} trades.</p> :
 
         positions ? <Table ad={false} keys={['Offer', 'Remainder', 'Action']} entries={positions.map(v => {
           let rate = (v.exchangeRate / 1000);
@@ -66,7 +66,7 @@ const PositionsTab = props => {
             rateStr = '@ ' + reversedRate + ':1';
           }
           return [
-            v.startAmount + ' ' + (v.sourceCurrency === 'Robux' ? 'RS' : 'TX') + ' ' + rateStr,
+            v.startAmount + ' ' + (v.sourceCurrency === 'Robux' ? 'R$' : 'T$') + ' ' + rateStr,
             v.balance.toLocaleString(),
             <span>
               <a href='#' onClick={() => {
@@ -97,7 +97,7 @@ const PositionsTab = props => {
                 {(store.statistics.average.robuxToTickets - store.statistics.average.ticketsToRobux) / 1000}
               </p>
             </Side>
-            <Side title='Available Tickets'>
+            <Side title='Available Tix'>
               {
                 store.statistics.positions.tickets.map(v => {
                   let rate = v.rate / 1000;
@@ -121,7 +121,7 @@ const PositionsTab = props => {
                 {store.statistics.high.robuxToTickets / 1000}/{store.statistics.low.robuxToTickets / 1000}
               </p>
             </Side>
-            <Side title='Available Robux'>
+            <Side title='Available Rebux'>
               {
                 store.statistics.positions.robux.map(v => {
                   let rate = v.rate / 1000;

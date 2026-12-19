@@ -28,17 +28,28 @@ export const getGameMedia = ({ universeId }) => {
   return request('GET', getFullUrl('games', `/v2/games/${universeId}/media`)).then(d => d.data.data);
 }
 
+/**
+ * Ask the website for a join link and open it: the RE:R desktop app (registered for rer-player:// and rbxrer://
+ * links) takes over.
+ * Resolves with { downloadUrl } so the page can offer the installer if nothing opened.
+ */
+/** Make a new game (a baseplate place) for the signed-in player. Resolves with { placeId, universeId }. */
+export const createGame = async () => {
+  const result = await request('POST', getBaseUrl() + '/rer/v1/places/create', {});
+  return result.data;
+}
+
 export const launchGame = async ({ placeId }) => {
-  const result = await request('GET', getBaseUrl() + '/game/get-join-script?placeId=' + encodeURIComponent(placeId));
-  const toClick = result.data.joinUrl;
+  const result = await request('GET', getBaseUrl() + '/rer/v1/launch?placeId=' + encodeURIComponent(placeId));
   const aTag = document.createElement('a');
-  aTag.setAttribute('href', result.data.prefix + '' + result.data.joinScriptUrl);
+  aTag.setAttribute('href', result.data.url);
   document.body.appendChild(aTag);
   aTag.click();
-  // delay before deletion is required on some browsers, not sure why
+  // delay before deletion is required on some browsers
   setTimeout(() => {
     aTag.remove();
   }, 1000);
+  return { downloadUrl: result.data.downloadUrl || null };
 }
 
 export const multiGetPlaceDetails = ({ placeIds }) => {

@@ -16,7 +16,10 @@
                 }
                 @if (Model.invite != null)
                 {
-                    <p>You have been invited to this website by <span class="fw-bolder">@Model.inviterUsername</span>.</p>
+                    @if (Model.inviterUsername != null)
+                    {
+                        <p>You have been invited to this website by <span class="fw-bolder">@Model.inviterUsername</span>.</p>
+                    }
                     <p>To sign up, just enter a username and password.</p>
                     {
                         // Password notice only applies to invited users. Application users can recover through matrix account.

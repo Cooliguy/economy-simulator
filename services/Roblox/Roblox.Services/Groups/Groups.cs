@@ -788,20 +788,21 @@ public class GroupsService : ServiceBase, IService
                 group_role_id = roleSetId,
             });
             
-            // deduct cost from user
-            var updated =await db.ExecuteAsync(
-                "UPDATE user_economy SET balance_robux = balance_robux - :robux WHERE user_id = :user_id AND balance_robux >= :robux", new
+            // deduct cost from user. Retro Economy: Redux - paid in Tix, Robux are reserved for events.
+            var roleCost = Configuration.Economy.GroupRoleSetTixCost;
+            var updated = await db.ExecuteAsync(
+                "UPDATE user_economy SET balance_tickets = balance_tickets - :tix WHERE user_id = :user_id AND balance_tickets >= :tix", new
                 {
                     user_id = userIdPerformingAction,
-                    robux = 25,
+                    tix = roleCost,
                 });
             if (updated != 1)
-                throw new Exception("Could not deduct balance from user - they do not have enough robux");
+                throw new RobloxException(400, 0, "You do not have enough Tix to create this role");
             await InsertAsync("user_transaction", new
             {
                 type = PurchaseType.Purchase,
-                currency_type = 1,
-                amount = 25,
+                currency_type = CurrencyType.Tickets,
+                amount = roleCost,
                 sub_type = TransactionSubType.GroupRoleSet,
                 user_id_one = userIdPerformingAction,
                 user_id_two = 1,
@@ -1397,16 +1398,19 @@ public class GroupsService : ServiceBase, IService
             if (await IsGroupNameTaken(name))
                 throw new ArgumentException("The name has been taken.");
             // confirm user has enough
+            // Retro Economy: Redux - group creation is paid in Tix, Robux are reserved for events.
+            var cost = Configuration.Economy.GroupCreationTixCost;
             var bal = await ec.GetUserBalance(userId);
-            if (bal.robux < 100)
+            if (bal.tickets < cost)
                 throw new RobloxException(400, 0, "Insufficient funds");
             // charge user
-            await ec.DecrementCurrency(CreatorType.User, userId, CurrencyType.Robux, 100);
+            if (cost > 0)
+                await ec.DecrementCurrency(CreatorType.User, userId, CurrencyType.Tickets, cost);
             await InsertAsync("user_transaction", new
             {
                 type = PurchaseType.Purchase,
-                currency_type = CurrencyType.Robux,
-                amount = 100,
+                currency_type = CurrencyType.Tickets,
+                amount = cost,
                 sub_type = TransactionSubType.GroupCreation,
                 user_id_one = userId,
                 user_id_two = 1,

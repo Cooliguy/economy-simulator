@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using Roblox.Libraries.Moderation;
 using System.Text.RegularExpressions;
 using Dapper;
 using Microsoft.AspNetCore.Mvc;
@@ -183,6 +184,7 @@ public class GroupsControllerV1 : ControllerBase
     {
         FeatureCheck();
         await CheckPermission(groupId, GroupPermission.PostToWall);
+        await services.moderation.EnsureAllowed(request.body, "Your post", safeUserSession.userId);
         try
         {
             var post = await services.groups.CreateWallPost(groupId, safeUserSession.userId, request.body);
@@ -259,6 +261,7 @@ public class GroupsControllerV1 : ControllerBase
     {
         FeatureCheck();
         await CheckPermission(groupId, GroupPermission.PostToStatus);
+        await services.moderation.EnsureAllowed(request.message, "The shout", safeUserSession.userId);
         try
         {
             var result = await services.groups.SetGroupStatus(groupId, safeUserSession.userId, request.message);
@@ -354,10 +357,12 @@ public class GroupsControllerV1 : ControllerBase
         await CheckPermission(groupId, GroupPermission.Owner);
 
         // Check balance
-        var bal = await services.economy.GetUserRobux(safeUserSession.userId);
-        if (bal < 25)
-            throw new BadRequestException(3, "You do not have enough funds to purchase this role");
+        var bal = (await services.economy.GetUserBalance(safeUserSession.userId)).tickets;
+        if (bal < Roblox.Configuration.Economy.GroupRoleSetTixCost)
+            throw new BadRequestException(3, "You do not have enough Tix to purchase this role");
 
+        await services.moderation.EnsureAllowed(request.name, "The role name", safeUserSession.userId, TextFilterMode.Identifier);
+        await services.moderation.EnsureAllowed(request.description, "The role description", safeUserSession.userId);
         try
         {
             return await services.groups.CreateRoleSet(groupId, request.name, request.description, request.rank, safeUserSession.userId);
@@ -374,6 +379,8 @@ public class GroupsControllerV1 : ControllerBase
         FeatureCheck();
         // Only owners can update roles
         await CheckPermission(groupId, GroupPermission.Owner);
+        await services.moderation.EnsureAllowed(request.name, "The role name", safeUserSession.userId, TextFilterMode.Identifier);
+        await services.moderation.EnsureAllowed(request.description, "The role description", safeUserSession.userId);
         try
         {
             await services.groups.UpdateRoleSet(groupId, roleSetId, request.name, request.description, request.rank, safeUserSession.userId);
@@ -515,6 +522,7 @@ public class GroupsControllerV1 : ControllerBase
     {
         FeatureCheck();
         await CheckPermission(groupId, GroupPermission.Owner);
+        await services.moderation.EnsureAllowed(request.description, "The group description", safeUserSession.userId);
         await services.groups.SetGroupDescription(groupId, request.description);
     }
 
@@ -641,6 +649,8 @@ public class GroupsControllerV1 : ControllerBase
     {
         FeatureCheck();
         FeatureFlags.FeatureCheck(FeatureFlag.UploadContentEnabled);
+        await services.moderation.EnsureAllowed(request.name, "The group name", safeUserSession.userId, TextFilterMode.Identifier);
+        await services.moderation.EnsureAllowed(request.description, "The group description", safeUserSession.userId);
         try
         {
             return await services.groups.CreateGroup(request.name, request.description, request.icon.OpenReadStream(),
