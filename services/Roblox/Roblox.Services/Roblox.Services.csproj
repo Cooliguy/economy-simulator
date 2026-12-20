@@ -24,6 +24,8 @@
       <EmbeddedResource Include="..\..\rer-client\src\renderer\common\character-mesh.json" LogicalName="character-mesh.json" />
       <!-- The starter faces and their names and prices (RerFaces/faces.json). -->
       <EmbeddedResource Include="RerFaces\*.png;RerFaces\faces.json" LogicalName="RerFaces/%(Filename)%(Extension)" />
+      <!-- Starter items for the other avatar tabs (RerItems/*.json lists them; RerItems/tools made them). -->
+      <EmbeddedResource Include="RerItems\*.png;RerItems\*.glb;RerItems\*.json" LogicalName="RerItems/%(Filename)%(Extension)" />
     </ItemGroup>
 
     <ItemGroup>
