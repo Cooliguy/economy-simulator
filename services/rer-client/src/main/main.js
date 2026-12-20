@@ -7,6 +7,10 @@ const { app, BrowserWindow, ipcMain, dialog, shell, utilityProcess, Menu } = req
 const { Settings, siteOrigin } = require('./settings');
 const site = require('./site');
 const { startUpdater } = require('./updater');
+// The app's data folder must have a name Windows allows: "RE:R" (with a colon) is not a valid folder name there, and
+// without its data folder the app cannot start. Set it before anything uses it.
+app.setName('RE-R');
+if (!app.commandLine.hasSwitch('user-data-dir')) app.setPath('userData', path.join(app.getPath('appData'), 'RE-R'));
 const diag = require('./diagnostics');
 
 // Join links the website's Play button opens: rer-player:// now, rbxrer:// from older websites.
