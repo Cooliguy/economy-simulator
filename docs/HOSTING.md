@@ -219,7 +219,7 @@ If you don't want to use `app.js`:
 2. **Website config:** in `services/Roblox/Roblox.Website`, copy `appsettings.example.json` to `appsettings.json`, and `game-servers.example.json` to `game-servers.json`. Fill in the database, Redis and `Directories` settings.
    Replace every `CHANGE_ME` with a fresh random secret, for example from `openssl rand -base64 48`. The site refuses to start with missing, short or placeholder secrets.
 3. **Website:** run `DOTNET_ROLL_FORWARD=Major dotnet run` in that folder. The site is at `http://localhost:5000/`.
-4. **Frontend:** follow `services/2016-roblox-main/docs/get-started.md`. Set the API format to `http://localhost:5000/apisite/{0}{1}`.
+4. **Frontend:** follow `services/website/docs/get-started.md`. Set the API format to `http://localhost:5000/apisite/{0}{1}`.
 5. **Admin panel:** run `npm i`, then `npm run dev`, in `services/admin`.
 6. **Uploads:** in `services/AssetValidationServiceV2`, run `AVS_AUTHORIZATION="<AssetValidation:Authorization>" go run main.go`.
    It listens on `127.0.0.1:4300`. Keep it local.

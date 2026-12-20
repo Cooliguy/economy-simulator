@@ -56,7 +56,7 @@
  *   services/Roblox/Roblox.Website/game-servers.json
  *   services/api/config.json                        database settings for migrations
  *   services/rer-game-server/config.json            game server config (shares a secret with the website)
- *   services/2016-roblox-main/config.json           frontend config
+ *   services/website/config.json                    frontend config
  * plus the storage/ and logs/ folders.
  */
 
@@ -104,7 +104,7 @@ const isWin = process.platform === 'win32';
 const DIR = {
 	website: path.join(ROOT, 'services', 'Roblox', 'Roblox.Website'),
 	solution: path.join(ROOT, 'services', 'Roblox'),
-	frontend: path.join(ROOT, 'services', '2016-roblox-main'),
+	frontend: path.join(ROOT, 'services', 'website'),
 	admin: path.join(ROOT, 'services', 'admin'),
 	api: path.join(ROOT, 'services', 'api'),
 	engine: path.join(ROOT, 'services', 'rer-engine'),
@@ -671,7 +671,13 @@ async function start(flags, page = null) {
 			await run(process.execPath, [path.join('node_modules', 'next', 'dist', 'bin', 'next'), 'build'], { cwd: DIR.frontend, env: { NEXT_TELEMETRY_DISABLED: '1' } });
 		}
 	}
-	if (want.frontend && !exists(path.join(DIR.frontend, '.next', 'BUILD_ID'))) throw new UserError('The frontend is not built yet. Run "node app.js build".');
+	if (want.frontend && !exists(path.join(DIR.frontend, 'node_modules'))) await npmInstall(DIR.frontend);
+	if (want.frontend && !exists(path.join(DIR.frontend, '.next', 'BUILD_ID'))) {
+		// e.g. right after the frontend moved to services/website: build it now instead of stopping
+		step('Building the frontend');
+		await writeFrontendConfig(settings);
+		await run(process.execPath, [path.join('node_modules', 'next', 'dist', 'bin', 'next'), 'build'], { cwd: DIR.frontend, env: { NEXT_TELEMETRY_DISABLED: '1' } });
+	}
 	if (Number(settings.OwnerUserId || 0) === 0) warn('No site owner is set yet - run "node app.js owner-invite" (see the end of this output).');
 
 	const services = [];
@@ -1364,8 +1370,37 @@ async function auto(flags) {
 	}
 }
 
+/**
+ * The frontend used to live in services/2016-roblox-main. After an update the code is in services/website, but the
+ * installed packages and the frontend config are still in the old folder: move them over (no reinstall needed), drop
+ * the old build output, and leave the rest of the old folder (only old code) for the owner to delete.
+ */
+function moveOldFrontendFolder() {
+	const old = path.join(ROOT, 'services', '2016-roblox-main');
+	if (!exists(old) || !exists(DIR.frontend)) return;
+	let moved = false;
+	for (const name of ['node_modules', 'config.json']) {
+		const from = path.join(old, name);
+		const to = path.join(DIR.frontend, name);
+		if (exists(from) && !exists(to)) {
+			try {
+				fs.renameSync(from, to);
+				moved = true;
+			} catch (e) {
+				warn(`Could not move ${from} to ${to}: ${e.message}`);
+			}
+		}
+	}
+	fs.rmSync(path.join(old, '.next'), { recursive: true, force: true });
+	if (moved) {
+		ok('Moved the frontend packages and config from services/2016-roblox-main to services/website');
+		say('  The old folder services/2016-roblox-main is no longer used and can be deleted.');
+	}
+}
+
 async function main() {
 	const [command = 'auto', ...rest] = process.argv.slice(2);
+	moveOldFrontendFolder();
 	const flags = new Set(rest.filter((a) => a.startsWith('--')));
 	const args = rest.filter((a) => !a.startsWith('--'));
 	if (['auto', 'start'].includes(command) && !process.env.RER_SUPERVISED) return supervise();

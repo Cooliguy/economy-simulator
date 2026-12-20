@@ -4,7 +4,7 @@
 
 # Retro Economy: Redux
 
-**A community-run, 2016-style game website with its own game engine, game app and builder.**
+**A community-run classic-style game website with its own game engine, game app and RE:R Studio.**
 
 [![Download for Windows](https://img.shields.io/badge/Download-RE--R%20for%20Windows-00a2ff?style=for-the-badge&logo=windows)](https://github.com/Cooliguy/economy-simulator/releases/latest/download/RE-R-Setup.exe)
 [![Latest release](https://img.shields.io/github/v/release/Cooliguy/economy-simulator?style=for-the-badge&label=Latest)](https://github.com/Cooliguy/economy-simulator/releases/latest)
@@ -20,7 +20,7 @@
 
 ## ✨ What is it?
 
-Retro Economy: Redux (**RE:R**) is a game website in the style of 2016. It has:
+Retro Economy: Redux (**RE:R**) is a classic-style game website with its own engine. It has:
 
 - an avatar shop, trading, groups, forums and friends;
 - an app for Windows where you play the games people make;
@@ -79,7 +79,7 @@ Players make their own look with PNG pictures, on the website under **Develop**:
 | Item | Picture | Where it goes |
 |---|---|---|
 | **Face** | square PNG, 32 to 1024 pixels, transparent background | the front of the head (skin colour shows through) |
-| **Shirt** | 585 × 559 PNG on the [clothing template](services/2016-roblox-main/public/img/clothing-template.png) | torso and arms |
+| **Shirt** | 585 × 559 PNG on the [clothing template](services/website/public/img/clothing-template.png) | torso and arms |
 | **Pants** | the same 585 × 559 template | torso and legs (shirts go over pants) |
 | **T-Shirt** | any PNG or JPEG | the front of the torso, over the shirt |
 
@@ -182,7 +182,7 @@ Everything else is in the **[full hosting guide](docs/HOSTING.md)**: manual setu
 | Folder | What's inside |
 | --- | --- |
 | `services/Roblox` | The website backend (ASP.NET Core, C#). The folder keeps its original name. |
-| `services/2016-roblox-main` | The website frontend (Next.js) |
+| `services/website` | The website frontend (Next.js) |
 | `services/rer-engine` | The shared game engine: place format, physics, network protocol, Lua scripting |
 | `services/rer-game-server` | Starts and runs games, one process each |
 | `services/rer-client` | The Windows app: play, build, play-test, publish |
