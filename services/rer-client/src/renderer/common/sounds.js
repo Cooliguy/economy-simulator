@@ -1,6 +1,6 @@
-// Game sounds, made on the fly with the Web Audio synthesizer (the app ships no sound files): a springy "boing" jump,
-// plastic footsteps, a tumbling "bwoop" when a character falls apart, and a soft click for buttons. Can be turned
-// off in the menu.
+// Game sounds, made on the fly (the app ships no sound files). On purpose they sound plain and crunchy, like an old
+// game: simple square/triangle/noise waves with no effects, worked out at a low sample rate (8 kHz) and only 4 bits,
+// then played back sample-and-hold so the grit stays. Can be turned off in the menu.
 
 const SOUND_KEY = 'rer.sound';
 let ctx = null;
@@ -32,117 +32,98 @@ function audio() {
 	return ctx;
 }
 
-/** One tone sliding from f0 to f1 Hz over `seconds`, fading out. */
-function tone(type, f0, f1, seconds, volume, delay = 0) {
-	const a = audio();
-	if (!a) return;
-	const t = a.currentTime + delay;
-	const osc = a.createOscillator();
-	const gain = a.createGain();
-	osc.type = type;
-	osc.frequency.setValueAtTime(f0, t);
-	osc.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + seconds);
-	gain.gain.setValueAtTime(0.0001, t);
-	gain.gain.exponentialRampToValueAtTime(volume, t + 0.01);
-	gain.gain.exponentialRampToValueAtTime(0.0001, t + seconds);
-	osc.connect(gain).connect(a.destination);
-	osc.start(t);
-	osc.stop(t + seconds + 0.02);
+const CRUSH_RATE = 8000; // samples a second the sounds are worked out at
+const CRUSH_LEVELS = 8; // 4 bits: 8 steps each way from silence
+const cache = new Map();
+
+/** A wave at phase p (in turns): square, triangle, sine or noise. */
+function wave(type, p) {
+	const f = p - Math.floor(p);
+	if (type === 'square') return f < 0.5 ? 1 : -1;
+	if (type === 'triangle') return f < 0.5 ? 4 * f - 1 : 3 - 4 * f;
+	if (type === 'noise') return Math.random() * 2 - 1;
+	return Math.sin(2 * Math.PI * f);
 }
 
-/** A tone that slides from f0 to f1 and wobbles (vibrato), like a spring. */
-function spring(f0, f1, seconds, volume, wobbleHz, wobbleDepth, delay = 0) {
-	const a = audio();
-	if (!a) return;
-	const t = a.currentTime + delay;
-	const osc = a.createOscillator();
-	const lfo = a.createOscillator();
-	const lfoGain = a.createGain();
-	const gain = a.createGain();
-	osc.type = 'triangle';
-	osc.frequency.setValueAtTime(f0, t);
-	osc.frequency.exponentialRampToValueAtTime(f1, t + seconds * 0.45);
-	osc.frequency.exponentialRampToValueAtTime(f1 * 0.8, t + seconds);
-	lfo.frequency.value = wobbleHz;
-	lfoGain.gain.setValueAtTime(wobbleDepth, t);
-	lfoGain.gain.linearRampToValueAtTime(wobbleDepth * 0.2, t + seconds);
-	lfo.connect(lfoGain).connect(osc.frequency);
-	gain.gain.setValueAtTime(0.0001, t);
-	gain.gain.exponentialRampToValueAtTime(volume, t + 0.012);
-	gain.gain.setValueAtTime(volume, t + seconds * 0.35);
-	gain.gain.exponentialRampToValueAtTime(0.0001, t + seconds);
-	osc.connect(gain).connect(a.destination);
-	osc.start(t);
-	lfo.start(t);
-	osc.stop(t + seconds + 0.02);
-	lfo.stop(t + seconds + 0.02);
+/**
+ * Work out a sound as crushed samples. parts: [{ type, from, to, start, length, volume }] with the pitch sliding in a
+ * straight line from `from` to `to` Hz and a plain on/off volume with a short fade at the end. Noise is held for
+ * (CRUSH_RATE / from) samples, so a higher `from` gives a hissier noise.
+ */
+function crushed(key, parts) {
+	if (cache.has(key)) return cache.get(key);
+	const seconds = Math.max(...parts.map((q) => q.start + q.length));
+	const n = Math.ceil(seconds * CRUSH_RATE);
+	const out = new Float32Array(n);
+	for (const q of parts) {
+		let phase = 0;
+		let held = 0;
+		const s0 = Math.floor(q.start * CRUSH_RATE);
+		const len = Math.floor(q.length * CRUSH_RATE);
+		for (let i = 0; i < len && s0 + i < n; i++) {
+			const k = i / len;
+			const freq = q.from + (q.to - q.from) * k;
+			if (q.type === 'noise') {
+				if (i % Math.max(1, Math.round(CRUSH_RATE / freq)) === 0) held = wave('noise');
+				out[s0 + i] += held * q.volume * (k > 0.75 ? (1 - k) * 4 : 1);
+			} else {
+				phase += freq / CRUSH_RATE;
+				out[s0 + i] += wave(q.type, phase) * q.volume * (k > 0.75 ? (1 - k) * 4 : 1);
+			}
+		}
+	}
+	for (let i = 0; i < n; i++) out[i] = Math.round(Math.max(-1, Math.min(1, out[i])) * CRUSH_LEVELS) / CRUSH_LEVELS;
+	cache.set(key, out);
+	return out;
 }
 
-/** A short noise tap through a filter (a plastic foot on a plastic floor). */
-function tap(seconds, volume, freq, delay = 0) {
+/** Play crushed samples at `volume`, holding each one (no smoothing) at the sound card's own rate. */
+function play(samples, volume) {
 	const a = audio();
-	if (!a) return;
-	const t = a.currentTime + delay;
-	const n = Math.floor(a.sampleRate * seconds);
+	if (!a || volume <= 0.02) return;
+	const hold = a.sampleRate / CRUSH_RATE;
+	const n = Math.ceil(samples.length * hold);
 	const buffer = a.createBuffer(1, n, a.sampleRate);
 	const data = buffer.getChannelData(0);
-	for (let i = 0; i < n; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / n) ** 3;
+	for (let i = 0; i < n; i++) data[i] = samples[Math.min(samples.length - 1, Math.floor(i / hold))];
 	const src = a.createBufferSource();
 	src.buffer = buffer;
-	const filter = a.createBiquadFilter();
-	filter.type = 'lowpass';
-	filter.frequency.value = freq;
-	filter.Q.value = 2;
 	const gain = a.createGain();
 	gain.gain.value = volume;
-	src.connect(filter).connect(gain).connect(a.destination);
-	src.start(t);
+	src.connect(gain).connect(a.destination);
+	src.start();
 }
 
 let stepCount = 0;
 
-/** A short burst of filtered noise (bits of the body clattering). */
-function clatter(seconds, volume, delay = 0) {
-	const a = audio();
-	if (!a) return;
-	const t = a.currentTime + delay;
-	const n = Math.floor(a.sampleRate * seconds);
-	const buffer = a.createBuffer(1, n, a.sampleRate);
-	const data = buffer.getChannelData(0);
-	for (let i = 0; i < n; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / n) ** 2;
-	const src = a.createBufferSource();
-	src.buffer = buffer;
-	const filter = a.createBiquadFilter();
-	filter.type = 'bandpass';
-	filter.frequency.value = 1800;
-	filter.Q.value = 0.8;
-	const gain = a.createGain();
-	gain.gain.value = volume;
-	src.connect(filter).connect(gain).connect(a.destination);
-	src.start(t);
-}
-
 export const sounds = {
-	/** A springy boing. volume 0..1 (quieter for players further away). */
+	/** A plain rising blip. volume 0..1 (quieter for players further away). */
 	jump(volume = 1) {
-		if (volume <= 0.02) return;
-		spring(170, 520, 0.32, 0.13 * volume, 28, 40);
-		tone('sine', 340, 1040, 0.12, 0.04 * volume);
+		play(crushed('jump', [{ type: 'square', from: 220, to: 660, start: 0, length: 0.16, volume: 0.5 }]), 0.35 * volume);
 	},
-	/** One footstep; steps alternate a little in pitch, left-right. */
+	/** One footstep: a dull thud; steps alternate a little in pitch, left-right. */
 	step(volume = 1) {
-		if (volume <= 0.02) return;
 		const high = stepCount++ % 2 === 0;
-		tone('sine', high ? 150 : 135, 70, 0.07, 0.1 * volume);
-		tap(0.045, 0.22 * volume, high ? 1100 : 950);
+		const key = high ? 'step-a' : 'step-b';
+		play(
+			crushed(key, [
+				{ type: 'triangle', from: high ? 120 : 105, to: 60, start: 0, length: 0.06, volume: 0.6 },
+				{ type: 'noise', from: 1500, to: 1500, start: 0, length: 0.03, volume: 0.25 },
+			]),
+			0.3 * volume,
+		);
 	},
 	die() {
-		tone('square', 480, 90, 0.42, 0.09);
-		tone('triangle', 240, 60, 0.5, 0.1, 0.02);
-		clatter(0.25, 0.25, 0.18);
-		clatter(0.18, 0.18, 0.42);
+		play(
+			crushed('die', [
+				{ type: 'square', from: 440, to: 90, start: 0, length: 0.4, volume: 0.45 },
+				{ type: 'noise', from: 2000, to: 2000, start: 0.18, length: 0.2, volume: 0.35 },
+				{ type: 'noise', from: 1200, to: 1200, start: 0.42, length: 0.15, volume: 0.3 },
+			]),
+			0.35,
+		);
 	},
 	click() {
-		tone('sine', 900, 700, 0.05, 0.06);
+		play(crushed('click', [{ type: 'square', from: 800, to: 800, start: 0, length: 0.03, volume: 0.4 }]), 0.25);
 	},
 };

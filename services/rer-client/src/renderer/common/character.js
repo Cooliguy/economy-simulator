@@ -6,6 +6,9 @@
 import * as THREE from 'three';
 import MODEL from './character-mesh.json';
 
+/** Seconds between limb poses: about 10 poses a second. */
+const POSE_STEP = 0.1;
+
 const DEFAULT_COLORS = {
 	head: '#f2c79b',
 	torso: '#3d7fd9',
@@ -696,7 +699,6 @@ export class Character {
 	animate(state, dt) {
 		this.state = state;
 		this.updateBubbles(dt);
-		const swing = (target, k = 12) => (cur) => cur + (target - cur) * Math.min(1, dt * k);
 		if (state === 'dead') {
 			this.deadFor += dt;
 			this.breakApart();
@@ -710,6 +712,13 @@ export class Character {
 			this.reassemble();
 			if (this.tag) this.tag.visible = true;
 		}
+		// Limbs move in steps, about 10 times a second, for a clunky old-game look (the character itself still
+		// moves smoothly). A change of state (starting a jump, stopping) shows at once.
+		this.poseClock = (this.poseClock || 0) + dt;
+		if (this.poseClock < POSE_STEP && state === this.poseState) return;
+		dt = this.poseClock;
+		this.poseClock = 0;
+		this.poseState = state;
 		let arm = 0;
 		let leg = 0;
 		let lift = 0;
@@ -729,10 +738,11 @@ export class Character {
 			this.phase += dt * 2;
 			arm = Math.sin(this.phase) * 0.05;
 		}
-		this.leftArm.rotation.x = swing(lift ? lift : arm)(this.leftArm.rotation.x);
-		this.rightArm.rotation.x = swing(lift ? lift : -arm)(this.rightArm.rotation.x);
-		this.leftLeg.rotation.x = swing(-leg)(this.leftLeg.rotation.x);
-		this.rightLeg.rotation.x = swing(state === 'walk' ? leg : -leg)(this.rightLeg.rotation.x);
+		// snap straight to the pose, no easing in between
+		this.leftArm.rotation.x = lift ? lift : arm;
+		this.rightArm.rotation.x = lift ? lift : -arm;
+		this.leftLeg.rotation.x = -leg;
+		this.rightLeg.rotation.x = state === 'walk' ? leg : -leg;
 	}
 
 	dispose() {
