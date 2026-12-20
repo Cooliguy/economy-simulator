@@ -7,6 +7,7 @@ const { app, BrowserWindow, ipcMain, dialog, shell, utilityProcess, Menu } = req
 const { Settings, siteOrigin } = require('./settings');
 const site = require('./site');
 const { startUpdater } = require('./updater');
+const diag = require('./diagnostics');
 
 // Join links the website's Play button opens: rer-player:// now, rbxrer:// from older websites.
 const PROTOCOLS = ['rer-player', 'rbxrer'];
@@ -19,7 +20,11 @@ for (const protocol of PROTOCOLS) {
 	else app.setAsDefaultProtocolClient(protocol);
 }
 
+diag.install();
+
 if (!app.requestSingleInstanceLock()) {
+	// RE:R is already open: it gets this start's arguments (see 'second-instance') and comes to the front
+	diag.log('already running: passed on to the open window');
 	app.quit();
 } else {
 	let win = null;
@@ -66,8 +71,10 @@ if (!app.requestSingleInstanceLock()) {
 		send('join:status', { message: 'Finding a server...', placeId, site: origin });
 		try {
 			const data = await site.join(origin, ticket, (message) => send('join:status', { message, placeId, site: origin }));
+			diag.log(`join: place ${placeId} on ${origin}: server found`);
 			send('join:play', { address: data.address, ticket, site: origin, placeId });
 		} catch (e) {
+			diag.log(`join: place ${placeId} on ${origin} failed:`, e.message);
 			send('join:error', { message: e.message });
 		}
 	}
@@ -89,6 +96,7 @@ if (!app.requestSingleInstanceLock()) {
 			},
 		});
 		Menu.setApplicationMenu(null);
+		diag.watchWindow(win);
 		win.webContents.setWindowOpenHandler(({ url }) => {
 			if (/^https?:\/\//.test(url)) shell.openExternal(url);
 			return { action: 'deny' };
@@ -120,9 +128,16 @@ if (!app.requestSingleInstanceLock()) {
 	ipcMain.handle('state', async () => ({
 		version: app.getVersion(),
 		mode: launchedForGame ? 'game' : 'studio',
+		safeGraphics: diag.safeGraphicsOn(),
 		sites: settings.data.sites,
 		lastSite: settings.data.lastSite,
 	}));
+	ipcMain.handle('app:openLog', async () => diag.openLog());
+	ipcMain.handle('app:log', async (_e, text) => diag.log('page:', String(text).slice(0, 2000)));
+	ipcMain.handle('app:safeGraphics', async (_e, on) => {
+		diag.setSafeGraphics(!!on);
+		diag.relaunch();
+	});
 	ipcMain.handle('site:add', async (_e, url) => {
 		const origin = siteOrigin(url);
 		if (!origin) throw new Error('Enter the website address, like https://example.com');
@@ -223,8 +238,9 @@ if (!app.requestSingleInstanceLock()) {
 	app.whenReady().then(() => {
 		settings = new Settings(app.getPath('userData'), require('../../package.json').rerHomeSites || []);
 		createWindow();
+		diag.log(launchedForGame ? 'window open: game' : 'window open: studio');
 		updater = startUpdater(send);
-	});
+	}).catch((e) => diag.showError('RE:R could not start', e));
 	app.on('window-all-closed', () => {
 		if (tester) tester.kill();
 		app.quit();

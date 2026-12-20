@@ -7,6 +7,27 @@ import { GameView } from './play/game.js';
 import placeLib from 'rer-engine/src/place.js';
 
 const app = document.getElementById('app');
+
+// page errors go to rer.log (Studio start page: "Open log file")
+window.addEventListener('error', (e) => window.rer.log(`${e.message} at ${e.filename}:${e.lineno}`));
+window.addEventListener('unhandledrejection', (e) => window.rer.log('unhandled: ' + String((e.reason && (e.reason.stack || e.reason.message)) || e.reason)));
+
+/** A problem starting 3D: offer software 3D ("safe graphics"), which works on almost any computer. */
+async function problem(title, e) {
+	const message = cleanError(e);
+	window.rer.log(`${title}: ${message}`);
+	const state = await window.rer.state().catch(() => ({}));
+	if (/WebGL|3D graphics/i.test(message) && !state.safeGraphics) {
+		const useSafe = await modal({
+			title,
+			body: message + '\n\nRE:R can draw without the graphics card instead (slower, but works on almost any computer).',
+			buttons: [{ label: 'Close', value: false }, { label: 'Use safe graphics', value: true, class: 'primary' }],
+		});
+		if (useSafe) return window.rer.setSafeGraphics(true);
+		return;
+	}
+	await modal({ title, body: message });
+}
 const cleanError = (e) => String((e && e.message) || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 
 let base = null; // { kind: 'home'|'builder', view }
@@ -69,7 +90,7 @@ async function openBuilder(sitePlace, file, template) {
 		base = { kind: 'builder', view: new Builder(app, { place, source, onExit: () => showHome() }) };
 	} catch (e) {
 		showHome();
-		modal({ title: 'Cannot open the builder', body: e.message });
+		problem('Cannot open Studio', e);
 	}
 }
 
@@ -119,7 +140,7 @@ window.rer.onJoinError(({ message }) => {
 	modal({ title: 'Could not join', body: message });
 });
 
-window.rer.onJoinPlay(({ address, ticket, site, placeId }) => {
+window.rer.onJoinPlay(async ({ address, ticket, site, placeId }) => {
 	const wasCancelled = cancelledJoin && !joinBox;
 	closeJoin(false);
 	if (wasCancelled) {
@@ -153,9 +174,10 @@ window.rer.onJoinPlay(({ address, ticket, site, placeId }) => {
 		});
 	} catch (e) {
 		layer.remove();
-		if (gameMode) return endGameMode('Cannot start the game', e.message);
 		if (base && base.view.resume) base.view.resume();
-		return modal({ title: 'Cannot start the game', body: e.message });
+		await problem('Cannot start the game', e);
+		if (gameMode) window.close();
+		return;
 	}
 	game = { view, layer };
 });

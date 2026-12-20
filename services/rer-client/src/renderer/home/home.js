@@ -32,6 +32,7 @@ export class Home {
 	async refresh(selectOrigin) {
 		const state = await window.rer.state();
 		this.version = state.version;
+		this.safeGraphics = !!state.safeGraphics;
 		this.sites = state.sites || [];
 		const want = selectOrigin || (this.site && this.sites.includes(this.site) ? this.site : state.lastSite);
 		this.site = this.sites.includes(want) ? want : this.sites[0] || null;
@@ -187,6 +188,14 @@ export class Home {
 			}
 			out.push(el('div', { class: 'card' }, head, ...body));
 		}
+
+		out.push(el('div', { class: 'card' },
+			el('h2', {}, 'Problems?'),
+			el('p', { class: 'muted' }, 'If games or Studio show a black or white screen, or the app closes by itself, turn on safe graphics (draws without the graphics card). The log file tells the staff what went wrong.'),
+			el('div', { class: 'row' },
+				el('button', { class: 'btn' + (this.safeGraphics ? ' primary' : ''), onclick: () => window.rer.setSafeGraphics(!this.safeGraphics) },
+					this.safeGraphics ? 'Safe graphics: ON (turn off)' : 'Safe graphics: off (turn on)'),
+				el('button', { class: 'btn', onclick: () => window.rer.openLog() }, 'Open log file'))));
 
 		const style = getBodyStyle();
 		const styleButton = (value, label) => el('button', {

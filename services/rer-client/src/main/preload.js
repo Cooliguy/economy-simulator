@@ -10,6 +10,9 @@ const on = (channel) => (cb) => {
 
 contextBridge.exposeInMainWorld('rer', {
 	state: () => ipcRenderer.invoke('state'),
+	openLog: () => ipcRenderer.invoke('app:openLog'),
+	log: (text) => ipcRenderer.invoke('app:log', text),
+	setSafeGraphics: (on) => ipcRenderer.invoke('app:safeGraphics', on),
 	addSite: (url) => ipcRenderer.invoke('site:add', url),
 	removeSite: (origin) => ipcRenderer.invoke('site:remove', origin),
 	signedInUser: (origin) => ipcRenderer.invoke('site:user', origin),
