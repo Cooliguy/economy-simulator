@@ -40,6 +40,7 @@ public class Login : RobloxPageModel
     public string? applicationId { get; set; }
     public string? errorMessage { get; set; }
     public string siteKey => Configuration.HCaptchaPublicKey;
+    public bool captchaEnabled => HCaptcha.Enabled;
     public void OnGet()
     {
         try
@@ -110,7 +111,7 @@ public class Login : RobloxPageModel
             return new PageResult();
         }
 
-        if (string.IsNullOrEmpty(hCaptchaResponse))
+        if (HCaptcha.Enabled && string.IsNullOrEmpty(hCaptchaResponse))
         {
             errorMessage = BadCaptchaMessage;
             return new PageResult();

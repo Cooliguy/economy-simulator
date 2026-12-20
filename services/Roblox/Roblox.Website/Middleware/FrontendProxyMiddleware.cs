@@ -167,6 +167,14 @@ public class FrontendProxyMiddleware
     public async Task InvokeAsync(HttpContext ctx)
     {
         var requestUrl = ctx.Request.GetEncodedPathAndQuery();
+        // The site's login is the /auth/login page (username and password). The old frontend /login page only took
+        // a pasted session cookie, so send people to the real one.
+        var lowerPath = (ctx.Request.Path.Value ?? "").ToLowerInvariant().TrimEnd('/');
+        if (lowerPath == "/login")
+        {
+            ctx.Response.Redirect("/auth/login" + ctx.Request.QueryString.Value);
+            return;
+        }
         foreach (var item in BypassUrls)
         {
             if (requestUrl.ToLower().StartsWith(item))

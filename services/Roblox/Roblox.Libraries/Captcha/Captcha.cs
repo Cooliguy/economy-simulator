@@ -15,8 +15,17 @@ public class HCaptcha
     /// <summary>
     /// Verify an hCaptcha response. The user's IP is intentionally not sent to hCaptcha (privacy).
     /// </summary>
+    /// <summary>
+    /// True when the site has hCaptcha keys (HCaptcha:Public and HCaptcha:Private in appsettings.json). Without them
+    /// there is no captcha to check, so pages skip it instead of refusing everyone.
+    /// </summary>
+    public static bool Enabled =>
+        !string.IsNullOrWhiteSpace(Roblox.Configuration.HCaptchaPublicKey) &&
+        !string.IsNullOrWhiteSpace(Roblox.Configuration.HCaptchaPrivateKey);
+
     public static async Task<bool> IsValid(string captchaResponse)
     {
+        if (!Enabled) return true;
         try
         {
             var cont = new FormUrlEncodedContent(new Dictionary<string,string>
