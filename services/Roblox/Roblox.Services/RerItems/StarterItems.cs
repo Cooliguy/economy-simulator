@@ -10,7 +10,8 @@ namespace Roblox.Services;
 /// packages made of those. They are built into Roblox.Services from the RerItems folder: each RerItems/*.json file
 /// lists items (type, file, name, description, price in Rebux or tix, and copies for limited items); the tools
 /// folder has the scripts that made them. Each item is put in the catalog once, made by and sold by the site owner;
-/// rer_setting remembers which items were added, so later changes on the site stay.
+/// rer_setting remembers which items were added, so later changes on the site stay. Thumbnails are drawn in order,
+/// never in the background (see Create).
 /// </summary>
 public class StarterItemsService : ServiceBase, IService
 {
@@ -53,6 +54,9 @@ public class StarterItemsService : ServiceBase, IService
         return result.OrderBy(e => e.type == nameof(Type.Package) ? 1 : 0).ToList();
     }
 
+    private async Task<bool> Exists(long assetId) =>
+        await db.QuerySingleOrDefaultAsync<long?>("SELECT id FROM asset WHERE id = :id", new { id = assetId }) != null;
+
     private async Task<long?> AddedAs(string file)
     {
         var v = await db.QuerySingleOrDefaultAsync<string?>("SELECT value FROM rer_setting WHERE key = :key", new { key = "starter_item:" + file });
@@ -67,20 +71,29 @@ public class StarterItemsService : ServiceBase, IService
         var ownerExists = await db.QuerySingleOrDefaultAsync<long?>("SELECT id FROM \"user\" WHERE id = :id", new { id = ownerId });
         if (ownerExists == null) return 0;
 
+        // Items recorded as added whose catalog row is missing (an early version could lose a few) are added again,
+        // once; after that an item the owner deleted on purpose stays deleted.
+        var repaired = await db.QuerySingleOrDefaultAsync<string?>("SELECT value FROM rer_setting WHERE key = 'starter_items_checked'") != null;
         var made = 0;
+        var failed = 0;
         using var assets = ServiceProvider.GetOrCreate<AssetsService>();
         foreach (var entry in LoadLists())
         {
-            if (await AddedAs(entry.file) != null) continue;
+            var added = await AddedAs(entry.file);
+            if (added != null && (repaired || await Exists(added.Value))) continue;
             if (!Enum.TryParse<Type>(entry.type, out var type))
             {
-                Roblox.Logging.Writer.Info(Roblox.Logging.LogGroup.AssetValidation, "starter item {0} has an unknown type {1}", entry.file, entry.type);
+                Console.WriteLine($"[warning] starter item {entry.file} has an unknown type {entry.type}");
                 continue;
             }
             try
             {
                 var assetId = await Create(assets, ownerId, entry, type);
-                if (assetId == null) continue;
+                if (assetId == null)
+                {
+                    failed++;
+                    continue;
+                }
                 await db.ExecuteAsync(
                     "INSERT INTO rer_setting (key, value, updated_at) VALUES (:key, :v, now()) ON CONFLICT (key) DO UPDATE SET value = :v, updated_at = now()",
                     new { key = "starter_item:" + entry.file, v = assetId.Value.ToString() });
@@ -88,9 +101,12 @@ public class StarterItemsService : ServiceBase, IService
             }
             catch (Exception e)
             {
-                Roblox.Logging.Writer.Info(Roblox.Logging.LogGroup.AssetValidation, "starter item {0} could not be added: {1}", entry.file, e.Message);
+                failed++;
+                Console.WriteLine($"[warning] starter item {entry.file} could not be added: {e.Message}");
             }
         }
+        if (!repaired && failed == 0)
+            await db.ExecuteAsync("INSERT INTO rer_setting (key, value, updated_at) VALUES ('starter_items_checked', '1', now()) ON CONFLICT (key) DO NOTHING");
         if (made > 0)
             Roblox.Logging.Writer.Info(Roblox.Logging.LogGroup.AssetValidation, "added {0} starter items to the catalog", made);
         return made;
@@ -106,18 +122,18 @@ public class StarterItemsService : ServiceBase, IService
             var picture = await assets.ValidateClothing(png, type);
             if (picture == null)
             {
-                Roblox.Logging.Writer.Info(Roblox.Logging.LogGroup.AssetValidation, "starter item {0} is not a usable picture", entry.file);
+                Console.WriteLine($"[warning] starter item {entry.file} is not a usable picture");
                 return null;
             }
             png.Position = 0;
             var image = await assets.CreateAsset(entry.file + ".png", type + " Image", ownerId, CreatorType.User, ownerId, png,
-                Type.Image, Genre.All, ModerationStatus.ReviewApproved);
+                Type.Image, Genre.All, ModerationStatus.ReviewApproved, null, null, 0, true);
             png.Position = 0;
             await assets.InsertOrUpdateAssetVersionMetadataImage(image.assetVersionId, (int)png.Length, picture.width,
                 picture.height, picture.imageFormat, await assets.GenerateImageHash(png));
             await assets.RenderAssetAsync(image.assetId, Type.Image);
             item = await assets.CreateAsset(entry.name, entry.description, ownerId, CreatorType.User, ownerId, null,
-                type, Genre.All, ModerationStatus.ReviewApproved, null, null, 0, false, image.assetId);
+                type, Genre.All, ModerationStatus.ReviewApproved, null, null, 0, true, image.assetId);
         }
         else if (type == Type.Package)
         {
@@ -132,7 +148,6 @@ public class StarterItemsService : ServiceBase, IService
                 type, Genre.All, ModerationStatus.ReviewApproved, null, null, 0, true);
             foreach (var id in inside)
                 await assets.InsertPackageAsset(item.assetId, id);
-            assets.RenderAsset(item.assetId, type);
         }
         else
         {
@@ -140,16 +155,21 @@ public class StarterItemsService : ServiceBase, IService
             using var glb = LoadResource(entry.file + ".glb");
             if (!await assets.ValidateAssetFile(glb, type))
             {
-                Roblox.Logging.Writer.Info(Roblox.Logging.LogGroup.AssetValidation, "starter item {0} is not a usable model", entry.file);
+                Console.WriteLine($"[warning] starter item {entry.file} is not a usable model: " + (Roblox.Services.RerAccessory.IsAccessory(type) ? "accessory check failed" : "file check failed"));
                 return null;
             }
             glb.Position = 0;
             item = await assets.CreateAsset(entry.name, entry.description, ownerId, CreatorType.User, ownerId, glb,
-                type, Genre.All, ModerationStatus.ReviewApproved);
+                type, Genre.All, ModerationStatus.ReviewApproved, null, null, 0, true);
         }
         await assets.SetItemPrice(item.assetId, entry.price, entry.priceTickets);
         var limited = entry.maxCopies != null;
         await assets.UpdateAssetMarketInfo(item.assetId, true, limited, limited, entry.maxCopies, null);
+        // Thumbnails are drawn here, one at a time: a picture drawn in the background would share this service's
+        // database connection with the next item and could take that item's transaction down with it.
+        await assets.RenderAssetAsync(item.assetId, type);
+        if (!await Exists(item.assetId))
+            throw new Exception("the item was not saved");
         return item.assetId;
     }
 
