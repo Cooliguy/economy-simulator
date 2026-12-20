@@ -79,10 +79,6 @@ public static class RerRenderer
         public Image<Rgba32>? face, shirt, pants, tshirt;
         /// <summary>Worn accessories (hats and the like), already read from their .glb files.</summary>
         public List<RerAccessory.Model> accessories = new();
-        /// <summary>Body parts that take the place of the plain ones, by slot (head, torso, leftArm ...).</summary>
-        public Dictionary<string, RerAccessory.Model> bodyParts = new();
-        /// <summary>Gear held in the right hand (the arm is raised forward, as in games).</summary>
-        public RerAccessory.Model? gear;
     }
 
     /// <summary>The full-body picture (420 x 420) and the headshot (150 x 150), as PNG bytes.</summary>
@@ -94,7 +90,7 @@ public static class RerRenderer
             var cam = Camera(yawDegrees: 22, pitchDegrees: 12);
             var thumb = RasterAvatar(pieces, cam, 420, MeshBounds(pieces, cam, 0.06f));
             // the headshot frames the head and what is worn on it (hats, hair: accessories whose middle is up at the head)
-            var onHead = pieces.Where(p => p.slot == "head" || (p.accessory && p.slot == null && (p.model.min.Y + p.model.max.Y) / 2 >= 4));
+            var onHead = pieces.Where(p => p.isHead || (p.accessory && (p.model.min.Y + p.model.max.Y) / 2 >= 4));
             var headshot = RasterAvatar(pieces, cam, 150, MeshBounds(onHead, cam, 0.12f));
             return (thumb, headshot);
         }
@@ -110,18 +106,10 @@ public static class RerRenderer
         foreach (var t in pieces.Select(p => p.picture).Where(t => t != null).Distinct()) t!.Dispose();
     }
 
-    /// <summary>
-    /// A model item's catalog picture (420 x 420 PNG): the model alone, seen like the avatar pictures. Body parts
-    /// draw their skin parts in grey (the colour the player picks shows in games).
-    /// </summary>
-    public static byte[] RenderAccessory(RerAccessory.Model model, bool bodyPart = false, bool gear = false)
+    /// <summary>An accessory's catalog picture (420 x 420 PNG): the model alone, seen like the avatar pictures.</summary>
+    public static byte[] RenderAccessory(RerAccessory.Model model)
     {
-        var pieces = AccessoryPieces(model, bodyPart ? new Vector3(0.64f, 0.635f, 0.647f) : null, gear ? RerAccessory.Joint("rightArm") : null);
-        if (gear)
-        {
-            // gear is shown as it is held out in games (made with the arm hanging down)
-            foreach (var p in pieces) p.rotation = Matrix4x4.CreateRotationX(MathF.PI / 2);
-        }
+        var pieces = AccessoryPieces(model);
         try
         {
             var cam = Camera(yawDegrees: 22, pitchDegrees: 12);
@@ -133,19 +121,11 @@ public static class RerRenderer
         }
     }
 
-    /// <summary>
-    /// A model's parts as pieces to draw. With joint, the parts are moved so the joint is their origin (body parts and
-    /// gear, which swing from a joint). With skin, pure white parts take that colour.
-    /// </summary>
-    private static List<Piece> AccessoryPieces(RerAccessory.Model model) => AccessoryPieces(model, null);
-
-    private static List<Piece> AccessoryPieces(RerAccessory.Model model, Vector3? skin, Vector3? joint = null, bool leaveOutSkin = false)
+    private static List<Piece> AccessoryPieces(RerAccessory.Model model)
     {
         var result = new List<Piece>();
-        var shift = joint ?? Vector3.Zero;
         foreach (var part in model.parts)
         {
-            if (leaveOutSkin && RerAccessory.IsSkin(part)) continue;
             Image<Rgba32>? picture = null;
             if (part.picture != null && part.uv != null)
             {
@@ -160,15 +140,13 @@ public static class RerRenderer
             }
             var model3 = new ModelPart
             {
-                position = joint == null ? part.position : part.position.Select(v => v - shift).ToArray(),
-                normal = part.normal, uv = picture != null ? part.uv : null, index = part.index,
+                position = part.position, normal = part.normal, uv = picture != null ? part.uv : null, index = part.index,
             };
             model3.min = model3.position.Aggregate(new Vector3(float.MaxValue), Vector3.Min);
             model3.max = model3.position.Aggregate(new Vector3(float.MinValue), Vector3.Max);
             result.Add(new Piece
             {
-                model = model3, offset = shift,
-                color = skin != null && RerAccessory.IsSkin(part) ? skin.Value : new Vector3(part.color.X, part.color.Y, part.color.Z),
+                model = model3, offset = Vector3.Zero, color = new Vector3(part.color.X, part.color.Y, part.color.Z),
                 accessory = true, picture = picture, opacity = part.color.W,
             });
         }
@@ -268,12 +246,6 @@ public static class RerRenderer
         public bool accessory; // drawn from both sides; colour = picture x colour
         public Image<Rgba32>? picture;
         public float opacity = 1;
-        /// <summary>The body part this piece belongs to (head, torso ...; null for accessories).</summary>
-        public string? slot;
-        /// <summary>A turn about the joint (the right arm raised to hold gear), applied before offset.</summary>
-        public Matrix4x4 rotation = Matrix4x4.Identity;
-        /// <summary>A head made by a player: the face goes flat onto its front (head units, like the plain head).</summary>
-        public bool planarFace;
     }
 
     private static List<Piece> BuildCharacter(AvatarLook look)
@@ -310,70 +282,19 @@ public static class RerRenderer
         var faceImage = look.face;
         // Joints as in the game app: hips at 2, shoulders at 4; the figure faces -Z, its left side is at -X.
         var accessories = look.accessories.SelectMany(AccessoryPieces);
-        Func<float, float, Vector4?> faceOf = faceImage != null ? (u, v) => Sample(faceImage, u, v) : DefaultFace;
-        var pieces = new List<Piece>
+        return new List<Piece>
         {
-            new() { model = m["torso"], color = torso, template = upper, panels = TorsoPanels, slot = "torso" },
-            new() { model = m["rightArm"], color = rightArm, template = upper, panels = RightLimbPanels, slot = "rightArm" },
-            new() { model = m["leftArm"], color = leftArm, template = upper, panels = LeftLimbPanels, slot = "leftArm" },
-            new() { model = m["rightLeg"], color = rightLeg, template = lower, panels = RightLimbPanels, slot = "rightLeg" },
-            new() { model = m["leftLeg"], color = leftLeg, template = lower, panels = LeftLimbPanels, slot = "leftLeg" },
-            new() { model = m["head"], color = head, isHead = true, face = faceOf, slot = "head" },
-        };
-        var result = new List<Piece>();
-        foreach (var piece in pieces)
-        {
-            var joint = RerAccessory.Joint(piece.slot!);
-            piece.offset = joint;
-            if (!look.bodyParts.TryGetValue(piece.slot!, out var custom))
+            new() { model = m["torso"], offset = new Vector3(0, 2, 0), color = torso, template = upper, panels = TorsoPanels },
+            new() { model = m["rightArm"], offset = new Vector3(1.5f, 4, 0), color = rightArm, template = upper, panels = RightLimbPanels },
+            new() { model = m["leftArm"], offset = new Vector3(-1.5f, 4, 0), color = leftArm, template = upper, panels = LeftLimbPanels },
+            new() { model = m["rightLeg"], offset = new Vector3(0.5f, 2, 0), color = rightLeg, template = lower, panels = RightLimbPanels },
+            new() { model = m["leftLeg"], offset = new Vector3(-0.5f, 2, 0), color = leftLeg, template = lower, panels = LeftLimbPanels },
+            new()
             {
-                result.Add(piece);
-                continue;
-            }
-            // A body part item: its skin parts become one piece that wears the body colour, clothing and face like
-            // the plain part; its other parts keep their own colours.
-            var skin = custom.parts.Where(RerAccessory.IsSkin).ToList();
-            if (skin.Count > 0)
-            {
-                var merged = new ModelPart();
-                var positions = new List<Vector3>();
-                var normals = new List<Vector3>();
-                var index = new List<int>();
-                foreach (var p in skin)
-                {
-                    var start = positions.Count;
-                    positions.AddRange(p.position.Select(v => v - joint));
-                    normals.AddRange(p.normal);
-                    index.AddRange(p.index.Select(i => i + start));
-                }
-                merged.position = positions.ToArray();
-                merged.normal = normals.ToArray();
-                merged.index = index.ToArray();
-                merged.min = merged.position.Aggregate(new Vector3(float.MaxValue), Vector3.Min);
-                merged.max = merged.position.Aggregate(new Vector3(float.MinValue), Vector3.Max);
-                piece.model = merged;
-                piece.planarFace = piece.isHead;
-                result.Add(piece);
-            }
-            foreach (var extra in AccessoryPieces(custom, null, joint, leaveOutSkin: true))
-            {
-                extra.slot = piece.slot;
-                result.Add(extra);
-            }
-        }
-        if (look.gear != null)
-        {
-            // Holding gear: the right arm is raised straight forward, and the gear (made with the arm hanging) turns with it.
-            var raise = Matrix4x4.CreateRotationX(MathF.PI / 2);
-            foreach (var p in result.Where(p => p.slot == "rightArm")) p.rotation = raise;
-            foreach (var g in AccessoryPieces(look.gear, null, RerAccessory.Joint("rightArm")))
-            {
-                g.slot = "gear";
-                g.rotation = raise;
-                result.Add(g);
-            }
-        }
-        return result.Concat(accessories).ToList();
+                model = m["head"], offset = new Vector3(0, 4, 0), color = head, isHead = true,
+                face = faceImage != null ? (u, v) => Sample(faceImage, u, v) : DefaultFace,
+            },
+        }.Concat(accessories).ToList();
     }
 
     private static (Vector2 min, Vector2 max) MeshBounds(IEnumerable<Piece> pieces, Cam cam, float margin)
@@ -383,7 +304,7 @@ public static class RerRenderer
         foreach (var p in pieces)
         foreach (var v in p.model.position)
         {
-            var w = Vector3.Transform(v, p.rotation) + p.offset;
+            var w = v + p.offset;
             var s = new Vector2(Vector3.Dot(w, cam.right), Vector3.Dot(w, cam.up));
             min = Vector2.Min(min, s);
             max = Vector2.Max(max, s);
@@ -409,10 +330,9 @@ public static class RerRenderer
         foreach (var piece in pieces)
         {
             var m = piece.model;
-            var turned = !piece.rotation.IsIdentity;
             var screen = m.position.Select(v =>
             {
-                var w = (turned ? Vector3.Transform(v, piece.rotation) : v) + piece.offset;
+                var w = v + piece.offset;
                 return new Vector3(
                     (Vector3.Dot(w, cam.right) - centre.X) / scale + n / 2f,
                     n / 2f - (Vector3.Dot(w, cam.up) - centre.Y) / scale,
@@ -426,7 +346,7 @@ public static class RerRenderer
                 if (MathF.Abs(area) < 1e-6f) continue;
                 // which side of the part this triangle faces (for the clothing template), as the game app decides
                 var geo = Vector3.Cross(m.position[i1] - m.position[i0], m.position[i2] - m.position[i0]);
-                var backSide = Vector3.Dot(turned ? Vector3.TransformNormal(geo, piece.rotation) : geo, cam.forward) > 0;
+                var backSide = Vector3.Dot(geo, cam.forward) > 0;
                 if (backSide && !piece.accessory) continue; // facing away (accessories show both sides, like in the game)
                 var side = SideOf(geo);
                 int x0 = Math.Max(0, (int)MathF.Floor(Math.Min(a.X, Math.Min(b.X, c.X))));
@@ -460,17 +380,10 @@ public static class RerRenderer
                     depth[k] = z;
                     var local = w0 * m.position[i0] + w1 * m.position[i1] + w2 * m.position[i2];
                     var normal = Vector3.Normalize(w0 * m.normal[i0] + w1 * m.normal[i1] + w2 * m.normal[i2]);
-                    if (turned) normal = Vector3.TransformNormal(normal, piece.rotation);
                     if (backSide) normal = -normal;
                     if (piece.template != null && piece.panels != null)
                         colour = TemplateColour(piece, side, local);
-                    if (piece.planarFace && piece.face != null && side == "-z")
-                    {
-                        // a player-made head: the face lies flat on its front, the same size as on the plain head
-                        var f = piece.face((0.6f - local.X) / 1.2f, (1.1f - local.Y) / 1.2f);
-                        if (f != null) colour = Vector3.Lerp(colour, new Vector3(f.Value.X, f.Value.Y, f.Value.Z), f.Value.W);
-                    }
-                    else if (piece.isHead && !piece.planarFace && m.uv != null && piece.face != null)
+                    if (piece.isHead && m.uv != null && piece.face != null)
                     {
                         // the model's texture coordinates, back to head units, then to the face picture
                         var uv = w0 * m.uv[i0] + w1 * m.uv[i1] + w2 * m.uv[i2];

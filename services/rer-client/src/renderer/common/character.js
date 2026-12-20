@@ -4,7 +4,6 @@
 // Body colours come from the player's avatar on the website, and so do the face, shirt, pants and t-shirt
 // pictures they wear (585 x 559 clothing template; faces go on the front of the head).
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import MODEL from './character-mesh.json';
 
 /** Seconds between limb poses: about 10 poses a second. */
@@ -148,16 +147,13 @@ const PANELS = { torso: TORSO_PANELS, rightArm: RIGHT_LIMB_PANELS, rightLeg: RIG
 function templateGeometry(part, style) {
 	const key = part + ':' + style + ':template';
 	if (geometries[key]) return geometries[key];
-	return (geometries[key] = projectTemplate(geometry(part, style), PANELS[part]));
-}
-
-/** Project any geometry onto template panels (see templateGeometry); a new geometry. */
-function projectTemplate(base, panels) {
+	const base = geometry(part, style);
 	const g = base.index ? base.toNonIndexed() : base.clone();
 	const pos = g.attributes.position;
 	const box = new THREE.Box3().setFromBufferAttribute(pos);
 	const { min, max } = box;
-	const size = box.getSize(new THREE.Vector3()).max(new THREE.Vector3(1e-6, 1e-6, 1e-6));
+	const size = box.getSize(new THREE.Vector3());
+	const panels = PANELS[part];
 	const uv = new Float32Array(pos.count * 2);
 	const a = new THREE.Vector3();
 	const b = new THREE.Vector3();
@@ -196,7 +192,7 @@ function projectTemplate(base, panels) {
 		}
 	}
 	g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-	return g;
+	return (geometries[key] = g);
 }
 
 /** Template areas: the torso panels (top) and the two limb blocks (bottom left: right limb, bottom right: left limb). */
@@ -300,69 +296,11 @@ async function accessoryPicture(url) {
 	return tex;
 }
 
-// ----- body parts and gear: models made like accessories -----
-// A body part takes the place of the plain one and swings from the same joint. Its pure white parts (no picture)
-// are "skin": they take the body colour, clothing and (on heads) the face. Gear is made with the character
-// standing still, held in the right hand; it shows when the player takes it out, with the right arm raised.
-
-export const BODY_SLOTS = ['head', 'torso', 'leftArm', 'rightArm', 'leftLeg', 'rightLeg'];
-
-/** "walk+tool" -> "walk": the animation state without the gear flag. */
-export function baseState(state) {
-	return typeof state === 'string' && state.endsWith('+tool') ? state.slice(0, -5) : state;
-}
-
-function isSkin(p) {
-	return typeof p.color === 'string' && p.color.toLowerCase() === '#ffffff' && !p.picture
-		&& !(typeof p.opacity === 'number' && p.opacity < 1);
-}
-
-/**
- * A head's skin as two geometries: the front (facing -Z), with texture coordinates that put the face on it the
- * same size as on the plain head, and the rest.
- */
-function splitHead(g) {
-	const flat = g.index ? g.toNonIndexed() : g;
-	const pos = flat.attributes.position;
-	const nrm = flat.attributes.normal;
-	const { u, v } = MODEL.parts.head.faceMap;
-	const front = { p: [], n: [], uv: [] };
-	const rest = { p: [], n: [] };
-	const a = new THREE.Vector3();
-	const b = new THREE.Vector3();
-	const c = new THREE.Vector3();
-	for (let i = 0; i < pos.count; i += 3) {
-		a.fromBufferAttribute(pos, i);
-		b.fromBufferAttribute(pos, i + 1);
-		c.fromBufferAttribute(pos, i + 2);
-		const n = new THREE.Vector3().crossVectors(b.clone().sub(a), c.clone().sub(a));
-		const isFront = n.z < 0 && Math.abs(n.z) >= Math.abs(n.x) && Math.abs(n.z) >= Math.abs(n.y);
-		const out = isFront ? front : rest;
-		for (let k = 0; k < 3; k++) {
-			out.p.push(pos.getX(i + k), pos.getY(i + k), pos.getZ(i + k));
-			out.n.push(nrm.getX(i + k), nrm.getY(i + k), nrm.getZ(i + k));
-			if (isFront) out.uv.push(u[0] * (pos.getX(i + k) / U) + u[1], v[0] * (pos.getY(i + k) / U) + v[1]);
-		}
-	}
-	const make = (o) => {
-		if (!o.p.length) return null;
-		const geom = new THREE.BufferGeometry();
-		geom.setAttribute('position', new THREE.Float32BufferAttribute(o.p, 3));
-		geom.setAttribute('normal', new THREE.Float32BufferAttribute(o.n, 3));
-		if (o.uv) geom.setAttribute('uv', new THREE.Float32BufferAttribute(o.uv, 2));
-		return geom;
-	};
-	if (flat !== g) flat.dispose();
-	return { front: make(front), rest: make(rest) };
-}
-
 /** One part of the body, swinging from its joint at (x, y). */
 function part(name, color, x, y, style, map) {
 	const pivot = new THREE.Group();
 	const mesh = new THREE.Mesh(geometry(name, style), new THREE.MeshStandardMaterial({ color: new THREE.Color(color), roughness: 0.7, map: map || null }));
 	mesh.castShadow = true;
-	mesh.userData.skin = true; // takes the body colour and clothing
-	mesh.userData.face = name === 'head'; // where the face is drawn
 	pivot.add(mesh);
 	pivot.position.set(x, y, 0);
 	return pivot;
@@ -507,27 +445,7 @@ export class Character {
 			const id = appearance && appearance[k];
 			if (typeof id === 'string' && PICTURE_ID.test(id)) ids[k] = id;
 		}
-		// Body parts first (clothing is fitted to them), then the face and clothing.
-		const parts = {};
-		if (appearance && typeof appearance.bodyParts === 'string') {
-			for (const pair of appearance.bodyParts.split(',')) {
-				const [slot, id] = pair.split(':');
-				if (BODY_SLOTS.includes(slot) && PICTURE_ID.test(id || '')) parts[slot] = id;
-			}
-		}
-		this.load(ids, parts, loadPicture, loadAccessory).catch((e) => console.warn('body:', e.message));
-
-		// Gear: loads in the background, shown when the player takes it out.
-		this.holding = false;
-		this.gear = null;
-		this.gearName = appearance && typeof appearance.gearName === 'string' ? appearance.gearName : 'Gear';
-		const gearId = appearance && typeof appearance.gear === 'string' && PICTURE_ID.test(appearance.gear) ? appearance.gear : null;
-		this.hasGear = !!(gearId && loadAccessory);
-		if (this.hasGear) {
-			loadAccessory(gearId)
-				.then((model) => this.holdGear(model))
-				.catch((e) => console.warn('gear ' + gearId + ':', e.message));
-		}
+		if (loadPicture && Object.keys(ids).length) this.dress(ids, loadPicture).catch((e) => console.warn('clothing:', e.message));
 
 		// Accessories (hats and the like) load in the background too.
 		const accessoryIds = appearance && typeof appearance.accessories === 'string'
@@ -555,117 +473,6 @@ export class Character {
 		this.phase = 0;
 		this.state = 'idle';
 		this.deadFor = 0;
-	}
-
-	async load(ids, parts, loadPicture, loadAccessory) {
-		if (loadAccessory && Object.keys(parts).length) {
-			await Promise.all(Object.entries(parts).map(async ([slot, id]) => {
-				try {
-					await this.swapPart(slot, await loadAccessory(id));
-				} catch (e) {
-					console.warn('body part ' + id + ':', e.message); // keep the plain part
-				}
-			}));
-		}
-		if (this.disposed) return;
-		if (loadPicture && Object.keys(ids).length) await this.dress(ids, loadPicture);
-	}
-
-	/** Meshes made from a model's non-skin parts (or all of them), moved by -offset (studs). */
-	async modelMeshes(model, offset, skipSkin) {
-		const meshes = [];
-		for (const p of model.parts.slice(0, 32)) {
-			if (skipSkin && isSkin(p)) continue;
-			const geom = accessoryGeometry(p);
-			if (!geom) continue;
-			geom.translate(-offset.x, -offset.y, -offset.z);
-			const opacity = typeof p.opacity === 'number' && Number.isFinite(p.opacity) ? Math.min(1, Math.max(0, p.opacity)) : 1;
-			let map = null;
-			if (p.picture && geom.attributes.uv) {
-				try {
-					map = await accessoryPicture(p.picture);
-				} catch {
-					map = null; // the plain colour
-				}
-			}
-			if (this.disposed) {
-				geom.dispose();
-				if (map) map.dispose();
-				for (const m of meshes) m.geometry.dispose();
-				return null;
-			}
-			if (map) this.own(map);
-			const mesh = new THREE.Mesh(geom, new THREE.MeshStandardMaterial({
-				color: new THREE.Color(typeof p.color === 'string' && HEX.test(p.color) ? p.color : '#cccccc'),
-				map,
-				roughness: 0.7,
-				side: THREE.DoubleSide,
-				opacity,
-				alphaTest: map || opacity < 1 ? 0.5 : 0,
-			}));
-			mesh.castShadow = true;
-			mesh.userData.ownGeometry = true;
-			meshes.push(mesh);
-		}
-		return meshes;
-	}
-
-	/** Put a body part item (a model as the website sends it) in place of the plain part. */
-	async swapPart(slot, model) {
-		if (this.disposed || !model || !Array.isArray(model.parts) || !BODY_SLOTS.includes(slot)) return;
-		const pivot = this[slot];
-		const joint = pivot.position.clone();
-		const skinGeoms = [];
-		for (const p of model.parts.slice(0, 32)) {
-			if (!isSkin(p)) continue;
-			const g = accessoryGeometry(p);
-			if (!g) continue;
-			g.deleteAttribute('uv');
-			g.translate(-joint.x, -joint.y, -joint.z);
-			skinGeoms.push(g.index ? g.toNonIndexed() : g);
-		}
-		const extras = await this.modelMeshes(model, joint, true);
-		if (!extras || this.disposed) return;
-		const plain = pivot.children[0];
-		const skinMaterial = () => new THREE.MeshStandardMaterial({ color: plain.material.color.clone(), roughness: 0.7 });
-		const skinMesh = (geom, face) => {
-			const mesh = new THREE.Mesh(geom, skinMaterial());
-			mesh.castShadow = true;
-			mesh.userData.ownGeometry = true;
-			mesh.userData.skin = true;
-			mesh.userData.face = face;
-			if (face) mesh.material.map = plain.material.map; // the face shown now (the default smiley)
-			return mesh;
-		};
-		const skin = [];
-		if (skinGeoms.length) {
-			const merged = skinGeoms.length === 1 ? skinGeoms[0] : mergeGeometries(skinGeoms);
-			if (merged !== skinGeoms[0]) for (const g of skinGeoms) g.dispose();
-			if (slot === 'head') {
-				const { front, rest } = splitHead(merged);
-				merged.dispose();
-				if (front) skin.push(skinMesh(front, true));
-				if (rest) skin.push(skinMesh(rest, false));
-			} else skin.push(skinMesh(merged, false));
-		}
-		// the plain part goes away; the new part's pieces take its place
-		pivot.remove(plain);
-		plain.material.dispose();
-		for (const m of [...skin, ...extras]) pivot.add(m);
-		pivot.userData.custom = true;
-	}
-
-	/** Get the gear model ready in the right hand (hidden until the player takes it out). */
-	async holdGear(model) {
-		if (this.disposed || !model || !Array.isArray(model.parts)) return;
-		const meshes = await this.modelMeshes(model, this.rightArm.position, false);
-		if (!meshes || this.disposed) return;
-		const group = new THREE.Group();
-		group.userData.gear = true;
-		for (const m of meshes) group.add(m);
-		group.visible = this.holding;
-		this.gear = group;
-		this.rightArm.add(group);
 	}
 
 	async dress(ids, loadPicture) {
@@ -697,10 +504,10 @@ export class Character {
 				if (shirt) g.drawImage(shirt, 0, 0);
 				if (tshirt) drawTShirt(g, tshirt);
 			}));
-			this.wear(this.torso, upper, 'torso');
+			this.wear(this.torso, upper, templateGeometry('torso', this.style));
 			if (shirt) {
-				this.wear(this.rightArm, upper, 'rightArm');
-				this.wear(this.leftArm, upper, 'leftArm');
+				this.wear(this.rightArm, upper, templateGeometry('rightArm', this.style));
+				this.wear(this.leftArm, upper, templateGeometry('leftArm', this.style));
 			}
 		}
 		if (pants) {
@@ -712,8 +519,8 @@ export class Character {
 				drawIn(g, pants, RIGHT_LIMB_AREA);
 				drawIn(g, pants, LEFT_LIMB_AREA);
 			}));
-			this.wear(this.rightLeg, lower, 'rightLeg');
-			this.wear(this.leftLeg, lower, 'leftLeg');
+			this.wear(this.rightLeg, lower, templateGeometry('rightLeg', this.style));
+			this.wear(this.leftLeg, lower, templateGeometry('leftLeg', this.style));
 		}
 	}
 
@@ -766,21 +573,12 @@ export class Character {
 	 * Put a texture on a body part. Clothing textures carry the body colour, so the material goes white; the
 	 * head's texture is white around the face and keeps the skin colour from the material.
 	 */
-	wear(pivot, texture, slot, keepColor = false) {
-		for (const mesh of pivot.children) {
-			// a face goes on the head's face area; clothing on every skin part, fitted to the template's panels
-			if (slot ? !mesh.userData.skin : !mesh.userData.face) continue;
-			if (slot) {
-				if (pivot.userData.custom) {
-					const fitted = projectTemplate(mesh.geometry, PANELS[slot]);
-					mesh.geometry.dispose();
-					mesh.geometry = fitted;
-				} else mesh.geometry = templateGeometry(slot, this.style);
-			}
-			mesh.material.map = texture;
-			if (!keepColor) mesh.material.color.set('#ffffff');
-			mesh.material.needsUpdate = true;
-		}
+	wear(pivot, texture, geom, keepColor = false) {
+		const mesh = pivot.children[0];
+		if (geom) mesh.geometry = geom;
+		mesh.material.map = texture;
+		if (!keepColor) mesh.material.color.set('#ffffff');
+		mesh.material.needsUpdate = true;
 	}
 
 	setVisible(v) {
@@ -837,19 +635,15 @@ export class Character {
 		const kick = () => (Math.random() - 0.5) * 10;
 		this.pieces = [this.head, this.torso, this.leftArm, this.rightArm, this.leftLeg, this.rightLeg].map((pivot) => {
 			const home = { position: pivot.position.clone(), rotation: pivot.rotation.clone() };
-			// spin each piece around its own middle: move what it holds so the pivot sits at its centre
-			const box = new THREE.Box3();
-			for (const child of pivot.children) {
-				if (!child.geometry || !child.visible) continue;
-				child.geometry.computeBoundingBox();
-				box.union(child.geometry.boundingBox);
-			}
-			if (box.isEmpty()) box.set(new THREE.Vector3(-0.1, -0.1, -0.1), new THREE.Vector3(0.1, 0.1, 0.1));
+			// spin each piece around its own middle: move the mesh so the pivot sits at its centre
+			const mesh = pivot.children[0];
+			mesh.geometry.computeBoundingBox();
+			const box = mesh.geometry.boundingBox;
 			const centre = box.getCenter(new THREE.Vector3());
 			const half = box.getSize(new THREE.Vector3()).multiplyScalar(0.5);
 			pivot.rotation.set(0, 0, 0);
 			pivot.position.add(centre);
-			for (const child of pivot.children) child.position.sub(centre);
+			mesh.position.sub(centre);
 			return {
 				pivot,
 				home,
@@ -893,7 +687,7 @@ export class Character {
 			a.g.scale.copy(a.scale);
 		}
 		for (const p of this.pieces) {
-			for (const child of p.pivot.children) child.position.add(p.centre);
+			p.pivot.children[0].position.add(p.centre);
 			p.pivot.position.copy(p.home.position);
 			p.pivot.rotation.copy(p.home.rotation);
 		}
@@ -903,14 +697,7 @@ export class Character {
 
 	/** Animate one frame. state: idle | walk | jump | fall | dead */
 	animate(state, dt) {
-		const fullState = state;
-		const holding = this.hasGear && typeof state === 'string' && state.endsWith('+tool');
-		state = baseState(state);
 		this.state = state;
-		if (holding !== this.holding) {
-			this.holding = holding;
-			if (this.gear) this.gear.visible = holding;
-		}
 		this.updateBubbles(dt);
 		if (state === 'dead') {
 			this.deadFor += dt;
@@ -928,10 +715,10 @@ export class Character {
 		// Limbs move in steps, about 10 times a second, for a clunky old-game look (the character itself still
 		// moves smoothly). A change of state (starting a jump, stopping) shows at once.
 		this.poseClock = (this.poseClock || 0) + dt;
-		if (this.poseClock < POSE_STEP && fullState === this.poseState) return;
+		if (this.poseClock < POSE_STEP && state === this.poseState) return;
 		dt = this.poseClock;
 		this.poseClock = 0;
-		this.poseState = fullState;
+		this.poseState = state;
 		let arm = 0;
 		let leg = 0;
 		let lift = 0;
@@ -953,8 +740,7 @@ export class Character {
 		}
 		// snap straight to the pose, no easing in between
 		this.leftArm.rotation.x = lift ? lift : arm;
-		// holding gear: the right arm stays raised straight forward, like the classic tool pose
-		this.rightArm.rotation.x = this.holding ? Math.PI / 2 : lift ? lift : -arm;
+		this.rightArm.rotation.x = lift ? lift : -arm;
 		this.leftLeg.rotation.x = -leg;
 		this.rightLeg.rotation.x = state === 'walk' ? leg : -leg;
 	}

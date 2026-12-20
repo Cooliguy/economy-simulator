@@ -40,55 +40,6 @@ public static class RerAccessory
 
     public static bool IsAccessory(Models.Assets.Type type) => Types.Contains(type);
 
-    /// <summary>
-    /// Body parts (heads, torsos, arms, legs) are .glb models too, built around the same template. Each one takes the
-    /// place of that part of the character and swings from its joint. Parts coloured pure white (#ffffff, no picture)
-    /// are "skin": they take the player's body colour, and shirts, pants and faces are drawn on them.
-    /// </summary>
-    public static readonly Models.Assets.Type[] BodyPartTypes =
-    {
-        Models.Assets.Type.Head, Models.Assets.Type.Torso, Models.Assets.Type.LeftArm,
-        Models.Assets.Type.RightArm, Models.Assets.Type.LeftLeg, Models.Assets.Type.RightLeg,
-    };
-
-    public static bool IsBodyPart(Models.Assets.Type type) => BodyPartTypes.Contains(type);
-
-    /// <summary>
-    /// Every item that is an RE:R .glb model: accessories, body parts and gear. Gear is made around the template
-    /// with the character standing still, held in its right hand; in games the right arm is raised forward when
-    /// the gear is out, and the gear turns with it.
-    /// </summary>
-    public static bool IsModelItem(Models.Assets.Type type) =>
-        IsAccessory(type) || IsBodyPart(type) || type == Models.Assets.Type.Gear;
-
-    /// <summary>The body part a type replaces, by the name games use ("head", "torso", "leftArm" ...), or null.</summary>
-    public static string? BodySlot(Models.Assets.Type type) => type switch
-    {
-        Models.Assets.Type.Head => "head",
-        Models.Assets.Type.Torso => "torso",
-        Models.Assets.Type.LeftArm => "leftArm",
-        Models.Assets.Type.RightArm => "rightArm",
-        Models.Assets.Type.LeftLeg => "leftLeg",
-        Models.Assets.Type.RightLeg => "rightLeg",
-        _ => null,
-    };
-
-    /// <summary>Where each body part's joint is, in character space (body units; the figure faces -Z, its right at +X).</summary>
-    public static Vector3 Joint(string slot) => slot switch
-    {
-        "head" => new Vector3(0, 4, 0),
-        "torso" => new Vector3(0, 2, 0),
-        "rightArm" => new Vector3(1.5f, 4, 0),
-        "leftArm" => new Vector3(-1.5f, 4, 0),
-        "rightLeg" => new Vector3(0.5f, 2, 0),
-        "leftLeg" => new Vector3(-0.5f, 2, 0),
-        _ => Vector3.Zero,
-    };
-
-    /// <summary>A "skin" part of a body part: pure white with no picture, so it takes the body colour.</summary>
-    public static bool IsSkin(Part p) =>
-        p.picture == null && p.color.X >= 0.999f && p.color.Y >= 0.999f && p.color.Z >= 0.999f && p.color.W >= 0.999f;
-
     /// <summary>A problem with an uploaded model, in words for the person who uploaded it.</summary>
     public class BadModelException : Exception
     {

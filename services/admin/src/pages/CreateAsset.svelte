@@ -13,8 +13,7 @@
 			errorMessage = "You need the CreateAsset permission to do this.";
 		}
 	});
-	// RE:R items made here: accessories, body parts and gear (3D models, .glb) and packages. Faces and clothing:
-	// Create Clothing.
+	// RE:R items made here: accessories (3D models, .glb) and packages. Faces and clothing: Create Clothing.
 	const itemTypes = [
 		["8", "Hat"],
 		["41", "Hair Accessory"],
@@ -24,13 +23,6 @@
 		["45", "Front Accessory"],
 		["46", "Back Accessory"],
 		["47", "Waist Accessory"],
-		["17", "Head"],
-		["27", "Torso"],
-		["28", "Right Arm"],
-		["29", "Left Arm"],
-		["31", "Right Leg"],
-		["30", "Left Leg"],
-		["19", "Gear"],
 		["32", "Package"],
 	];
 	let assetTypeId = "8";
@@ -90,12 +82,6 @@
 					character: one unit is one body unit, the feet at the middle, facing front). Model the item where it should sit,
 					delete the template, then File &gt; Export &gt; glTF 2.0 with Format "glTF Binary (.glb)". Colours and one
 					picture per material are kept (up to 20,000 triangles, 4 MB). Everything you wear moves with the body.
-				</p>
-				<p class="text-muted mt-2 mb-0">
-					Body parts (head, torso, arms, legs) take the place of that part of the character. Colour a material pure white
-					(#ffffff, no picture) to make it skin: it takes the player's body colour, and shirts, pants and the face go on it.
-					Gear: model it in the right hand with the arm hanging down. In games, players press 1 to take it out; the arm
-					is then raised straight forward and the gear turns with it.
 				</p>
 			</div>
 		{/if}

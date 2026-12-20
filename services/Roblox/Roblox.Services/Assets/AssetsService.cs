@@ -234,11 +234,15 @@ public class AssetsService : ServiceBase, IService
             if (problem != null) Writer.Info(LogGroup.AssetValidation, "place rejected: {0}", problem);
             return problem == null;
         }
-        if (RerAccessory.IsModelItem(assetType))
+        if (RerAccessory.IsAccessory(assetType))
         {
-            // Accessories, body parts and gear are RE:R 3D models (.glb). CheckAccessoryFile gives the reason when
-            // one is refused.
+            // Accessories are RE:R 3D models (.glb). CheckAccessoryFile gives the reason when one is refused.
             return await CheckAccessoryFile(file) == null;
+        }
+        if (assetType == Type.Gear)
+        {
+            Writer.Info(LogGroup.AssetValidation, "gear rejected: RE:R games have no gear yet");
+            return false;
         }
         try
         {
@@ -343,37 +347,11 @@ public class AssetsService : ServiceBase, IService
         return model;
     }
 
-    /// <summary>A model item's catalog picture (accessory, body part or gear), drawn from its model.</summary>
-    private async Task CreateAccessoryThumbnail(long assetId, bool bodyPart = false, bool gear = false)
+    /// <summary>An accessory's catalog picture, drawn from its model.</summary>
+    private async Task CreateAccessoryThumbnail(long assetId)
     {
-        var model = await GetAccessoryModel(assetId) ?? throw new Exception("item " + assetId + " has no RE:R model");
-        var png = await Task.Run(() => RerRenderer.RenderAccessory(model, bodyPart, gear));
-        var latest = await GetLatestAssetVersion(assetId);
-        var key = await UploadAssetContent(new MemoryStream(png), Configuration.ThumbnailsDirectory, "png");
-        await InsertOrReplaceThumbnail(assetId, latest.assetVersionId, key, ModerationStatus.ReviewApproved);
-    }
-
-    /// <summary>
-    /// A package's catalog picture: a grey figure wearing the package's RE:R body parts, accessories and gear (items
-    /// without an RE:R model are left out).
-    /// </summary>
-    private async Task CreateRerPackageThumbnail(long assetId)
-    {
-        var look = new RerRenderer.AvatarLook();
-        foreach (var slotName in new[] { "head", "torso", "leftArm", "rightArm", "leftLeg", "rightLeg" })
-            look.colors[slotName] = "#a3a2a5";
-        var contents = (await MultiGetInfoById(await GetPackageAssets(assetId))).ToList();
-        foreach (var item in contents)
-        {
-            if (!RerAccessory.IsModelItem(item.assetType)) continue;
-            var model = await GetAccessoryModel(item.id);
-            if (model == null) continue;
-            var slot = RerAccessory.BodySlot(item.assetType);
-            if (slot != null) look.bodyParts[slot] = model;
-            else if (item.assetType == Type.Gear) look.gear = model;
-            else look.accessories.Add(model);
-        }
-        var (png, _) = await Task.Run(() => RerRenderer.RenderAvatar(look));
+        var model = await GetAccessoryModel(assetId) ?? throw new Exception("accessory " + assetId + " has no RE:R model");
+        var png = await Task.Run(() => RerRenderer.RenderAccessory(model));
         var latest = await GetLatestAssetVersion(assetId);
         var key = await UploadAssetContent(new MemoryStream(png), Configuration.ThumbnailsDirectory, "png");
         await InsertOrReplaceThumbnail(assetId, latest.assetVersionId, key, ModerationStatus.ReviewApproved);
@@ -873,17 +851,16 @@ public class AssetsService : ServiceBase, IService
                 thumbRequests.Add(CreateFlatThumbnail(assetId, assetType));
                 break;
             // package stuff
-            // RE:R body parts are drawn from their 3D model (skin parts in grey); packages as a figure wearing them
             case Type.Torso:
             case Type.Head:
-            case Type.LeftArm:
+            case Type.LeftArm: 
             case Type.RightArm:
             case Type.LeftLeg:
             case Type.RightLeg:
-                thumbRequests.Add(CreateAccessoryThumbnail(assetId, true));
+                thumbRequests.Add(CreateClothingThumbnail(assetId, assetType, cancellationToken));
                 break;
             case Models.Assets.Type.Package:
-                thumbRequests.Add(CreateRerPackageThumbnail(assetId));
+                thumbRequests.Add(CreatePackageThumbnail(assetId, cancellationToken));
                 break;
             // items without custom icons
             case Models.Assets.Type.Animation:
@@ -925,7 +902,7 @@ public class AssetsService : ServiceBase, IService
                 thumbRequests.Add(CreateAccessoryThumbnail(assetId));
                 break;
             case Type.Gear:
-                thumbRequests.Add(CreateAccessoryThumbnail(assetId, false, true));
+                thumbRequests.Add(CreateAssetThumbnail(assetId, cancellationToken));
                 break;
             default:
                 Writer.Info(LogGroup.AssetRender, "Unexpected assetType {0}", assetType);

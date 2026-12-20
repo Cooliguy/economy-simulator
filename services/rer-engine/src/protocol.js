@@ -33,9 +33,8 @@ const S = Object.freeze({
 	ERROR: 'error', // { reason }
 });
 
-/** Animation states the client may report. "+tool" means the player holds their gear out (right arm raised). */
-const BASE_STATES = ['idle', 'walk', 'jump', 'fall', 'dead'];
-const STATES = Object.freeze([...BASE_STATES, ...BASE_STATES.filter((s) => s !== 'dead').map((s) => s + '+tool')]);
+/** Animation states the client may report. */
+const STATES = Object.freeze(['idle', 'walk', 'jump', 'fall', 'dead']);
 
 const LIMITS = Object.freeze({
 	maxFrameBytes: 4096, // client frames; the place itself only travels server -> client

@@ -96,43 +96,7 @@ public class RerGameService : ServiceBase, IService
         {
             Console.WriteLine("[info] no accessories for user {0}: {1}", userId, e.Message);
         }
-        try
-        {
-            // body parts as "slot:id" pairs ("head:12,torso:34"), and the gear held in the hand
-            var worn = await GetWornModelItems(userId);
-            var parts = worn.Where(w => RerAccessory.BodySlot(w.type) != null)
-                .Select(w => RerAccessory.BodySlot(w.type) + ":" + w.id).ToList();
-            if (parts.Count > 0) result["bodyParts"] = string.Join(",", parts);
-            var gear = worn.FirstOrDefault(w => w.type == Models.Assets.Type.Gear);
-            if (gear.id != 0)
-            {
-                result["gear"] = gear.id.ToString();
-                result["gearName"] = gear.name.Length > 40 ? gear.name[..40] : gear.name;
-            }
-        }
-        catch (Exception e)
-        {
-            Console.WriteLine("[info] no body parts or gear for user {0}: {1}", userId, e.Message);
-        }
         return result;
-    }
-
-    /// <summary>
-    /// The body parts and gear a user wears that staff approved: at most one of each body part (the newest item wins)
-    /// and one gear. Whether each has an RE:R model is checked when it is drawn.
-    /// </summary>
-    public async Task<List<(long id, Models.Assets.Type type, string name)>> GetWornModelItems(long userId)
-    {
-        var types = RerAccessory.BodyPartTypes.Append(Models.Assets.Type.Gear).Select(t => (int)t).ToArray();
-        var rows = await db.QueryAsync<(long id, int type, string name)>(
-            @"SELECT a.id, a.asset_type, a.name FROM user_avatar_asset av
-              INNER JOIN user_asset ua ON ua.user_id = av.user_id AND ua.asset_id = av.asset_id
-              INNER JOIN asset a ON a.id = av.asset_id
-              WHERE av.user_id = :user_id AND a.asset_type = ANY(:types)
-                AND a.moderation_status = :approved AND NOT a.is_18_plus
-              GROUP BY a.id ORDER BY a.id DESC LIMIT 20",
-            new { user_id = userId, types, approved = (int)Models.Assets.ModerationStatus.ReviewApproved });
-        return rows.GroupBy(r => r.type).Select(g => (g.First().id, (Models.Assets.Type)g.Key, g.First().name ?? "Gear")).ToList();
     }
 
     public const int MaxWornAccessories = 10;
@@ -160,16 +124,13 @@ public class RerGameService : ServiceBase, IService
         return ids.ToList();
     }
 
-    /// <summary>
-    /// An approved model item's model (an accessory, body part or gear), or null (another kind of item, not approved,
-    /// or no RE:R model).
-    /// </summary>
+    /// <summary>An approved accessory's model, or null (not an accessory, not approved, or no RE:R model).</summary>
     public async Task<RerAccessory.Model?> GetApprovedAccessory(long assetId)
     {
         var type = await db.QuerySingleOrDefaultAsync<int?>(
             "SELECT asset_type FROM asset WHERE id = :id AND moderation_status = :approved AND NOT is_18_plus",
             new { id = assetId, approved = (int)Models.Assets.ModerationStatus.ReviewApproved });
-        if (type == null || !RerAccessory.IsModelItem((Models.Assets.Type)type.Value)) return null;
+        if (type == null || !RerAccessory.IsAccessory((Models.Assets.Type)type.Value)) return null;
         using var assets = ServiceProvider.GetOrCreate<AssetsService>(this);
         return await assets.GetAccessoryModel(assetId);
     }
@@ -298,18 +259,6 @@ public class RerGameService : ServiceBase, IService
                     if (model != null) look.accessories.Add(model);
                 }
             }
-            if (appearance.TryGetValue("bodyParts", out var partList))
-            {
-                foreach (var pair in partList.Split(','))
-                {
-                    var bits = pair.Split(':');
-                    if (bits.Length != 2 || !long.TryParse(bits[1], out var id)) continue;
-                    var model = await GetApprovedAccessory(id);
-                    if (model != null) look.bodyParts[bits[0]] = model;
-                }
-            }
-            if (appearance.TryGetValue("gear", out var gearText) && long.TryParse(gearText, out var gearId))
-                look.gear = await GetApprovedAccessory(gearId);
             return await Task.Run(() => RerRenderer.RenderAvatar(look));
         }
         finally
