@@ -25,6 +25,8 @@ if (!app.requestSingleInstanceLock()) {
 	let win = null;
 	let settings = null;
 	let pendingLink = process.argv.find(isJoinLink) || null;
+	// Opened by a website's Play button: the window only shows that game (and closes after it). Opened by itself: RE:R Studio.
+	const launchedForGame = !!pendingLink;
 	let tester = null;
 	let updater = null;
 
@@ -76,7 +78,7 @@ if (!app.requestSingleInstanceLock()) {
 			height: 800,
 			minWidth: 900,
 			minHeight: 600,
-			title: 'RE:R',
+			title: launchedForGame ? 'RE:R' : 'RE:R Studio',
 			backgroundColor: '#1d2a38',
 			icon: path.join(__dirname, '..', '..', 'assets', 'icon.png'),
 			webPreferences: {
@@ -117,6 +119,7 @@ if (!app.requestSingleInstanceLock()) {
 
 	ipcMain.handle('state', async () => ({
 		version: app.getVersion(),
+		mode: launchedForGame ? 'game' : 'studio',
 		sites: settings.data.sites,
 		lastSite: settings.data.lastSite,
 	}));

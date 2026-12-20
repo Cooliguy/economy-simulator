@@ -1,4 +1,5 @@
-// The app's page: switches between the home screen, the builder and games, and follows join links from websites.
+// The app's page. Opened by itself it is RE:R Studio (start page and the builder); opened by a website's Play button it only
+// shows that game and closes when the game ends. Join links that arrive while Studio is open play on top of it.
 import { el, modal, toast } from './ui.js';
 import { Home } from './home/home.js';
 import { Builder } from './builder/builder.js';
@@ -11,13 +12,39 @@ const cleanError = (e) => String((e && e.message) || e).replace(/^Error invoking
 let base = null; // { kind: 'home'|'builder', view }
 let game = null; // { view, layer }
 let joinBox = null; // the "joining..." overlay
+let gameMode = false; // opened by a Play button: no Studio, close when the game ends
+let switchingGame = false;
+
+/** Game mode: a plain loading backdrop behind the join box, like the old game client's. */
+function showGameBackdrop() {
+	document.title = 'RE:R';
+	app.replaceChildren(el('div', { class: 'player-backdrop' },
+		el('img', { class: 'player-logo', src: 'logo.png', alt: 'RE:R' }),
+		el('div', { class: 'player-note' }, 'Starting the game...')));
+}
+
+/** Game mode ends with the game: say why if needed, then close the window. */
+async function endGameMode(title, message) {
+	if (message) await modal({ title, body: message });
+	window.close();
+}
 
 function showHome() {
+	document.title = 'RE:R Studio';
 	if (base) base.view.dispose();
 	base = { kind: 'home', view: new Home(app, { onPlay: launch, onEdit: openBuilder }) };
 }
 
-async function openBuilder(sitePlace, file) {
+/** New-place templates on the start page. */
+function templatePlace(template) {
+	const place = placeLib.defaultPlace('New place');
+	const baseplate = place.parts.find((p) => p.id === 'baseplate');
+	if (template === 'baseplate' && baseplate) Object.assign(baseplate, { color: '#63676b', material: 'plastic' });
+	if (template === 'empty') place.parts = place.parts.filter((p) => p.kind === 'spawn').map((p) => ({ ...p, position: [0, 0.5, 0] }));
+	return place;
+}
+
+async function openBuilder(sitePlace, file, template) {
 	let place;
 	let source;
 	if (sitePlace) {
@@ -33,7 +60,7 @@ async function openBuilder(sitePlace, file) {
 		place = checked.place;
 		source = { kind: 'file', name: file.name };
 	} else {
-		place = placeLib.defaultPlace('New place');
+		place = templatePlace(template);
 		source = { kind: 'new' };
 	}
 	if (base) base.view.dispose();
@@ -78,6 +105,7 @@ function closeJoin(cancelled) {
 	if (joinBox) joinBox.remove();
 	joinBox = null;
 	cancelledJoin = !!cancelled;
+	if (cancelled && gameMode && !game) endGameMode();
 }
 
 window.rer.onJoinStatus(({ message }) => {
@@ -87,14 +115,23 @@ window.rer.onJoinStatus(({ message }) => {
 
 window.rer.onJoinError(({ message }) => {
 	closeJoin(false);
+	if (gameMode && !game) return endGameMode('Could not join', message);
 	modal({ title: 'Could not join', body: message });
 });
 
 window.rer.onJoinPlay(({ address, ticket, site, placeId }) => {
 	const wasCancelled = cancelledJoin && !joinBox;
 	closeJoin(false);
-	if (wasCancelled) return;
-	if (game) game.view.exit(null);
+	if (wasCancelled) {
+		if (gameMode && !game) endGameMode();
+		return;
+	}
+	if (game) {
+		// another Play press while playing: leave this game for the new one without closing the window
+		switchingGame = true;
+		game.view.exit(null);
+		switchingGame = false;
+	}
 	if (base && base.view.suspend) base.view.suspend();
 	const layer = el('div');
 	document.body.append(layer);
@@ -109,16 +146,22 @@ window.rer.onJoinPlay(({ address, ticket, site, placeId }) => {
 			onExit: (reason) => {
 				layer.remove();
 				if (game && game.view === view) game = null;
+				if (gameMode && !switchingGame) return endGameMode('Disconnected', reason);
 				if (base && base.view.resume) base.view.resume();
 				if (reason) modal({ title: 'Disconnected', body: reason });
 			},
 		});
 	} catch (e) {
 		layer.remove();
+		if (gameMode) return endGameMode('Cannot start the game', e.message);
 		if (base && base.view.resume) base.view.resume();
 		return modal({ title: 'Cannot start the game', body: e.message });
 	}
 	game = { view, layer };
 });
 
-showHome();
+window.rer.state().then((state) => {
+	gameMode = state.mode === 'game';
+	if (gameMode) showGameBackdrop();
+	else showHome();
+}, () => showHome());

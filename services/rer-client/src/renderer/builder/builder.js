@@ -6,6 +6,7 @@ import { createWorld, makeRenderer, fitToCanvas } from '../common/world.js';
 import { el, modal, toast } from '../ui.js';
 import { createScriptEditor } from './editor.js';
 import { showHelp } from './help.js';
+import { TOOLBOX, PALETTE } from './toolbox.js';
 import { GameView } from '../play/game.js';
 import placeLib from 'rer-engine/src/place.js';
 
@@ -13,6 +14,17 @@ const { LIMITS, MATERIALS, SHAPES, KINDS, DEFAULT_SETTINGS } = placeLib;
 const DEG = Math.PI / 180;
 const UNDO_LIMIT = 60;
 const EXPLORER_LIMIT = 400;
+const PANELS_KEY = 'rer.studio.panels';
+
+// what Copy put aside; shared by every place opened in this window, so parts can move between places
+let studioClipboard = null;
+const readPanels = () => {
+	try {
+		return JSON.parse(localStorage.getItem(PANELS_KEY)) || {};
+	} catch {
+		return {};
+	}
+};
 
 const NEW_SCRIPT = `-- Runs on the game server when it starts. Help > Scripting lists everything you can use.
 game.onPlayerJoin(function(player)
@@ -69,59 +81,126 @@ export class Builder {
 
 	buildDom() {
 		const btn = (label, onclick, title, cls = '') => el('button', { class: 'btn small ' + cls, onclick, title }, label);
-		const sep = () => el('span', { class: 'sep' });
+		// a big ribbon button: a picture-like glyph over its label, like the old Studio's ribbon
+		const big = (glyph, label, onclick, title, cls = '') => el('button', { class: 'rb-btn ' + cls, onclick, title },
+			el('span', { class: 'rb-glyph' }, glyph), el('span', { class: 'rb-label' }, label));
+		const group = (caption, ...items) => el('div', { class: 'rb-group' }, el('div', { class: 'rb-items' }, ...items), el('div', { class: 'rb-caption' }, caption));
+		const stack = (...items) => el('div', { class: 'rb-stack' }, ...items);
 		this.titleEl = el('span', { class: 'title' });
 		this.toolButtons = {};
-		const toolBtn = (tool, label, key) => (this.toolButtons[tool] = btn(label, () => this.setTool(tool), `${label} (${key})`));
-		this.snapSelect = el('select', { title: 'Snap', onchange: () => this.setSnap(Number(this.snapSelect.value)) },
+		const toolBtn = (tool, glyph, label, key) => {
+			const b = big(glyph, label, () => this.setTool(tool), `${label} (${key})`);
+			(this.toolButtons[tool] ||= []).push(b);
+			return b;
+		};
+		this.snapSelect = el('select', { title: 'Move and scale in steps of', onchange: () => this.setSnap(Number(this.snapSelect.value)) },
 			...[[1, 'Snap 1'], [0.5, 'Snap 0.5'], [0.25, 'Snap 0.25'], [0.1, 'Snap 0.1'], [0, 'Snap off']].map(([v, l]) => el('option', { value: String(v) }, l)));
 		this.publishBtn = btn('Publish', () => this.publish(), 'Upload to the website as a new version', 'primary');
-		this.bar = el('div', { class: 'builder-bar' },
-			btn('\u2190 Home', () => this.leave(), 'Back to the home screen'),
-			this.titleEl,
-			sep(),
+
+		// quick-access strip: file actions and the place's name
+		this.bar = el('div', { class: 'studio-top' },
+			el('span', { class: 'studio-brand' }, 'RE:R Studio'),
+			btn('\u2190 Start Page', () => this.leave(), 'Back to the start page'),
 			btn('New', () => this.newPlace(), 'Start a new place'),
 			btn('Open file', () => this.openFile(), 'Open a .rerplace file'),
 			btn('Save file', () => this.saveFile(), 'Save to a .rerplace file (Ctrl+S)'),
 			this.publishBtn,
-			sep(),
-			toolBtn('select', 'Select', 1),
-			toolBtn('move', 'Move', 2),
-			toolBtn('rotate', 'Rotate', 3),
-			toolBtn('scale', 'Scale', 4),
-			this.snapSelect,
-			sep(),
-			el('span', { class: 'muted' }, 'Insert:'),
-			...SHAPES.map((s) => btn(s[0].toUpperCase() + s.slice(1), () => this.insertPart({ shape: s }), `Insert a ${s}`)),
-			btn('Spawn', () => this.insertPart({ kind: 'spawn', shape: 'block', size: [6, 1, 6], color: '#e8e8e8', material: 'smooth', name: 'Spawn' }), 'Insert a spawn'),
-			btn('Script', () => this.insertScript(), 'Insert a script'),
-			sep(),
 			btn('Undo', () => this.undo(), 'Undo (Ctrl+Z)'),
 			btn('Redo', () => this.redo(), 'Redo (Ctrl+Y)'),
-			sep(),
-			btn('\u25B6 Play-test', () => this.playTest(), 'Play this place on this computer (F5)', 'good'),
-			btn('Help', () => showHelp(), 'Controls and scripting guide'),
-		);
+			this.titleEl,
+			el('span', { class: 'grow' }),
+			btn('Help', () => showHelp(), 'Controls and scripting guide'));
+
+		// colour and material apply to the selected part
+		this.materialSelect = el('select', { title: 'Material of the selected part', onchange: () => this.paint({ material: this.materialSelect.value }) },
+			...MATERIALS.map((m) => el('option', { value: m }, m[0].toUpperCase() + m.slice(1))));
+		this.colorSwatch = el('span', { class: 'rb-swatch' });
+		this.anchorBtn = big('\u2693', 'Anchor', () => this.toggleAnchor(), 'Anchored parts stay where they are; others fall');
+		const colorBtn = el('button', { class: 'rb-btn', title: 'Colour of the selected part', onclick: (e) => this.openPalette(e.currentTarget) },
+			this.colorSwatch, el('span', { class: 'rb-label' }, 'Color \u25BE'));
+		const shapeButtons = () => SHAPES.map((s) => btn(s[0].toUpperCase() + s.slice(1), () => this.insertPart({ shape: s }), `Insert a ${s}`));
+		const playBtn = () => big('\u25B6', 'Play', () => this.playTest(), 'Play this place on this computer (F5)', 'good');
+
+		const tabs = {
+			Home: [
+				group('Clipboard',
+					big('\uD83D\uDCCB', 'Paste', () => this.paste(), 'Paste (Ctrl+V)'),
+					stack(btn('Copy', () => this.copy(), 'Copy (Ctrl+C)'), btn('Cut', () => this.cut(), 'Cut (Ctrl+X)'), btn('Duplicate', () => this.duplicate(), 'Duplicate (Ctrl+D)'))),
+				group('Tools',
+					toolBtn('select', '\u2196', 'Select', 1), toolBtn('move', '\u2725', 'Move', 2), toolBtn('rotate', '\u21BB', 'Rotate', 3), toolBtn('scale', '\u2922', 'Scale', 4)),
+				group('Insert',
+					big('\u25A0', 'Part', () => this.insertPart({ shape: 'block' }), 'Insert a block'),
+					stack(...shapeButtons().slice(1))),
+				group('Edit', colorBtn, stack(this.materialSelect, this.snapSelect), this.anchorBtn),
+				group('Test', playBtn()),
+			],
+			Model: [
+				group('Parts', ...shapeButtons(),
+					btn('Spawn', () => this.insertPart({ kind: 'spawn', shape: 'block', size: [6, 1, 6], color: '#e8e8e8', material: 'smooth', name: 'Spawn' }), 'Insert a spawn')),
+				group('Advanced', big('\uD83D\uDCDC', 'Script', () => this.insertScript(), 'Insert a script'),
+					big('\u2699', 'World', () => this.select({ type: 'settings' }), 'Gravity, sky and other world settings')),
+				group('Models', big('\uD83E\uDDF0', 'Toolbox', () => this.togglePanel('toolbox', true), 'Ready-made models')),
+			],
+			Test: [
+				group('Test', playBtn()),
+				group('Output', big('\u2716', 'Clear', () => this.outputLog.replaceChildren(), 'Clear the output')),
+			],
+			View: [
+				group('Show', ...['toolbox', 'explorer', 'properties', 'output'].map((p) => {
+					const b = big('\u25A3', p[0].toUpperCase() + p.slice(1), () => this.togglePanel(p), `Show or hide ${p}`);
+					b.dataset.panel = p;
+					return b;
+				})),
+			],
+		};
+		this.tabBar = el('div', { class: 'rb-tabs' });
+		this.ribbonBody = el('div', { class: 'rb-body' });
+		this.showTab = (name) => {
+			this.tab = name;
+			this.tabBar.replaceChildren(...Object.keys(tabs).map((t) => el('button', { class: 'rb-tab' + (t === name ? ' active' : ''), onclick: () => this.showTab(t) }, t)));
+			this.ribbonBody.replaceChildren(...tabs[name]);
+			this.markTool();
+			this.updateRibbon();
+		};
+		this.ribbon = el('div', { class: 'ribbon' }, this.tabBar, this.ribbonBody);
+
+		this.toolboxPanel = el('div', { class: 'toolbox' },
+			...TOOLBOX.map((m) => el('button', { class: 'toolbox-item', title: m.about, onclick: () => this.insertModel(m) },
+				el('span', { class: 'toolbox-icon', style: `background:${m.icon}` }),
+				el('span', { class: 'toolbox-name' }, m.name))));
+		this.left = el('div', { class: 'builder-left' },
+			el('div', { class: 'panel-head' }, 'Toolbox', el('button', { class: 'panel-x', title: 'Hide', onclick: () => this.togglePanel('toolbox', false) }, '\u00D7')),
+			el('div', { class: 'note toolbox-note' }, 'Click a model to put it where the camera looks.'),
+			this.toolboxPanel);
 
 		this.filterInput = el('input', { placeholder: 'Search', oninput: () => { this.filter = this.filterInput.value.trim().toLowerCase(); this.renderExplorer(); } });
 		this.explorer = el('div', { class: 'explorer' });
-		this.left = el('div', { class: 'builder-left' }, el('div', { class: 'panel-head' }, 'Explorer'), el('div', { class: 'props' }, this.filterInput), this.explorer);
+		this.explorerPane = el('div', { class: 'pane explorer-pane' },
+			el('div', { class: 'panel-head' }, 'Explorer', el('button', { class: 'panel-x', title: 'Hide', onclick: () => this.togglePanel('explorer', false) }, '\u00D7')),
+			el('div', { class: 'props' }, this.filterInput), this.explorer);
 
 		this.canvas = el('canvas', { tabindex: '0' });
 		this.viewport = el('div', { class: 'viewport' }, this.canvas,
 			el('div', { class: 'viewport-hint' }, 'Right-drag: look \u00B7 WASD/QE: fly \u00B7 Click: select \u00B7 F: focus'));
 		this.outputLog = el('div', { class: 'output-log' });
 		this.outputEl = el('div', { class: 'output' },
-			el('div', { class: 'panel-head' }, 'Output', el('button', { class: 'btn small', onclick: () => this.outputLog.replaceChildren() }, 'Clear')),
+			el('div', { class: 'panel-head' }, 'Output', el('span', { class: 'row' },
+				el('button', { class: 'btn small', onclick: () => this.outputLog.replaceChildren() }, 'Clear'),
+				el('button', { class: 'panel-x', title: 'Hide', onclick: () => this.togglePanel('output', false) }, '\u00D7'))),
 			this.outputLog);
 		this.center = el('div', { class: 'builder-center' }, this.viewport, this.outputEl);
 
 		this.propsHead = el('div', { class: 'panel-head' }, 'Properties');
 		this.props = el('div', { class: 'props' });
-		this.right = el('div', { class: 'builder-right' }, this.propsHead, this.props);
+		this.propertiesPane = el('div', { class: 'pane properties-pane' }, this.propsHead, this.props);
+		this.right = el('div', { class: 'builder-right' }, this.explorerPane, this.propertiesPane);
 
-		this.root = el('div', { class: 'builder' }, this.bar, el('div', { class: 'builder-body' }, this.left, this.center, this.right));
+		this.body = el('div', { class: 'builder-body' }, this.left, this.center, this.right);
+		this.root = el('div', { class: 'builder studio' }, this.bar, this.ribbon, this.body);
 		this.container.append(this.root);
+		this.panels = { toolbox: true, explorer: true, properties: true, output: true, ...readPanels() };
+		this.showTab('Home');
+		this.applyPanels();
 
 		this.onKeyDown = (e) => this.handleKey(e, true);
 		this.onKeyUp = (e) => this.handleKey(e, false);
@@ -129,6 +208,124 @@ export class Builder {
 		window.addEventListener('keydown', this.onKeyDown);
 		window.addEventListener('keyup', this.onKeyUp);
 		window.addEventListener('blur', this.onBlur);
+	}
+
+	// ---------------------------------------------------------------- Studio panels, ribbon state, clipboard, toolbox
+
+	markTool() {
+		for (const [k, list] of Object.entries(this.toolButtons)) for (const b of list) b.classList.toggle('active', k === this.tool);
+	}
+
+	togglePanel(name, show = !this.panels[name]) {
+		this.panels[name] = show;
+		try {
+			localStorage.setItem(PANELS_KEY, JSON.stringify(this.panels));
+		} catch {}
+		this.applyPanels();
+	}
+
+	applyPanels() {
+		const p = this.panels;
+		this.left.classList.toggle('hidden', !p.toolbox);
+		this.explorerPane.classList.toggle('hidden', !p.explorer);
+		this.propertiesPane.classList.toggle('hidden', !p.properties);
+		this.right.classList.toggle('hidden', !p.explorer && !p.properties);
+		this.outputEl.classList.toggle('hidden', !p.output);
+		this.body.style.gridTemplateColumns = `${p.toolbox ? '210px ' : ''}1fr${p.explorer || p.properties ? ' 290px' : ''}`;
+		this.center.style.gridTemplateRows = p.output ? '1fr auto' : '1fr';
+		for (const b of this.ribbonBody.querySelectorAll('[data-panel]')) b.classList.toggle('active', !!p[b.dataset.panel]);
+	}
+
+	/** Show the selected part's colour, material and anchoring on the ribbon. */
+	updateRibbon() {
+		if (!this.colorSwatch) return;
+		const part = this.selectedPart();
+		this.colorSwatch.style.background = part ? part.color : 'transparent';
+		this.materialSelect.disabled = !part;
+		if (part) this.materialSelect.value = part.material;
+		this.anchorBtn.classList.toggle('active', !!(part && part.anchored));
+		this.anchorBtn.disabled = !part;
+	}
+
+	paint(changes) {
+		const part = this.selectedPart();
+		if (!part) return toast('Select a part first.', 'error');
+		this.editPart(part.id, changes);
+		this.renderProps();
+		this.updateRibbon();
+	}
+
+	toggleAnchor() {
+		const part = this.selectedPart();
+		if (part) this.paint({ anchored: !part.anchored });
+	}
+
+	openPalette(anchor) {
+		if (this.palette) return this.closePalette();
+		const r = anchor.getBoundingClientRect();
+		this.palette = el('div', { class: 'palette', style: `left:${r.left}px;top:${r.bottom + 2}px` },
+			...PALETTE.map((c) => el('button', { class: 'palette-color', title: c, style: `background:${c}`, onclick: () => { this.closePalette(); this.paint({ color: c }); } })));
+		document.body.append(this.palette);
+		this.onPaletteAway = (e) => {
+			if (this.palette && !this.palette.contains(e.target) && !anchor.contains(e.target)) this.closePalette();
+		};
+		setTimeout(() => window.addEventListener('pointerdown', this.onPaletteAway), 0);
+	}
+
+	closePalette() {
+		if (this.palette) this.palette.remove();
+		this.palette = null;
+		if (this.onPaletteAway) window.removeEventListener('pointerdown', this.onPaletteAway);
+	}
+
+	copy() {
+		const part = this.selectedPart();
+		if (!part) return toast('Select a part to copy.', 'error');
+		studioClipboard = JSON.parse(JSON.stringify(part));
+		toast(`Copied ${part.name}`);
+	}
+
+	cut() {
+		if (!this.selectedPart()) return toast('Select a part to cut.', 'error');
+		this.copy();
+		this.deleteSelection();
+	}
+
+	/** Paste the copied part (from this or another place) on top of the selection, or where the camera looks. */
+	paste() {
+		if (!studioClipboard) return toast('Copy a part first.', 'error');
+		const target = this.selectedPart();
+		if (target) {
+			const copy = { ...studioClipboard, position: [target.position[0], round(target.position[1] + target.size[1] / 2 + studioClipboard.size[1] / 2), target.position[2]] };
+			return this.addParts([copy]);
+		}
+		this.insertPart({ ...studioClipboard });
+	}
+
+	/** Add parts in one undo step, with fresh ids, and select the first. */
+	addParts(list) {
+		if (this.place.parts.length + list.length > LIMITS.maxParts) return toast(`A place can have at most ${LIMITS.maxParts} parts.`, 'error');
+		const errors = [];
+		const parts = list.map((p) => placeLib.normalizePart({ ...p, id: newId('p') }, errors));
+		if (errors.length) return toast(errors[0], 'error');
+		this.change(() => this.place.parts.push(...parts));
+		this.select({ type: 'part', id: parts[0].id });
+		if (this.tool === 'select') this.setTool('move');
+	}
+
+	/** Toolbox: put a model's parts on the surface the camera looks at. */
+	insertModel(model) {
+		this.raycaster.setFromCamera(new THREE.Vector2(0, 0), this.camera);
+		const hit = this.raycaster.intersectObjects(this.world.group.children, false)[0];
+		const at = hit && hit.distance < 300 ? hit.point : this.camera.position.clone().add(new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion).multiplyScalar(40));
+		const g = this.snap || 0.001;
+		const snapTo = (n) => round(Math.round(n / g) * g);
+		const base = [snapTo(at.x), round(at.y), snapTo(at.z)];
+		this.addParts(model.parts.map((p) => ({
+			...p,
+			position: [round(base[0] + p.position[0]), round(base[1] + p.position[1]), round(base[2] + p.position[2])],
+		})));
+		this.output('info', 'studio', `Inserted ${model.name} (${model.parts.length} parts)`);
 	}
 
 	updateTitle() {
@@ -264,7 +461,7 @@ export class Builder {
 
 	setTool(tool) {
 		this.tool = tool;
-		for (const [k, b] of Object.entries(this.toolButtons)) b.classList.toggle('active', k === tool);
+		this.markTool();
 		if (tool === 'select') this.gizmo.detach();
 		else {
 			this.gizmo.setMode(tool === 'move' ? 'translate' : tool);
@@ -377,6 +574,7 @@ export class Builder {
 		this.attachGizmo();
 		this.updateSelectionLines();
 		this.renderProps();
+		this.updateRibbon();
 		for (const item of this.explorer.querySelectorAll('.tree-item')) {
 			item.classList.toggle('selected', !!sel && item.dataset.type === sel.type && (item.dataset.id || undefined) === sel.id);
 		}
@@ -401,6 +599,7 @@ export class Builder {
 		fn();
 		this.markDirty();
 		this.loadPlace(this.place, false);
+		this.updateRibbon();
 	}
 
 	undo() {
@@ -696,6 +895,9 @@ export class Builder {
 			if (key === 'z' && !e.shiftKey) return (e.preventDefault(), this.undo());
 			if (key === 'y' || (key === 'z' && e.shiftKey)) return (e.preventDefault(), this.redo());
 			if (key === 'd') return (e.preventDefault(), this.duplicate());
+			if (key === 'c') return (e.preventDefault(), this.copy());
+			if (key === 'x') return (e.preventDefault(), this.cut());
+			if (key === 'v') return (e.preventDefault(), this.paste());
 			return;
 		}
 		if (key === 'Delete') return this.deleteSelection();
@@ -858,6 +1060,7 @@ export class Builder {
 		if (this.disposed) return;
 		this.disposed = true;
 		cancelAnimationFrame(this.frame);
+		this.closePalette();
 		this.closeEditor();
 		if (this.testView) this.testView.exit(null);
 		this.unsubLog();

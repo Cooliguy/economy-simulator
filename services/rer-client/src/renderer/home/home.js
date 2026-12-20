@@ -1,4 +1,4 @@
-// Home screen: the websites this app knows, sign in, your places (play or edit), and offline building.
+// RE:R Studio's start page: new places from templates, files, and your places on the websites this app knows.
 import { el, modal, toast } from '../ui.js';
 import { getBodyStyle, setBodyStyle } from '../common/character.js';
 
@@ -11,7 +11,7 @@ const cleanError = (e) => String((e && e.message) || e).replace(/^Error invoking
 export class Home {
 	/**
 	 * @param {HTMLElement} container
-	 * @param {{ onPlay(origin, placeId), onEdit({ origin, placeId, name } | null, file?) }} opts
+	 * @param {{ onPlay(origin, placeId), onEdit({ origin, placeId, name } | null, file?, template?) }} opts
 	 */
 	constructor(container, opts) {
 		this.container = container;
@@ -20,7 +20,7 @@ export class Home {
 		this.site = null;
 		this.user = null;
 		this.places = null;
-		this.root = el('div', { class: 'home' });
+		this.root = el('div', { class: 'home studio-light' });
 		container.append(this.root);
 		// app updates: downloaded in the background by the main process, shown at the bottom of the side bar
 		this.updateEl = el('div', { class: 'update-note' });
@@ -140,10 +140,20 @@ export class Home {
 
 	mainContent() {
 		const out = [];
+		const template = (id, name, about, color) => el('button', { class: 'template', onclick: () => this.opts.onEdit(null, null, id) },
+			el('span', { class: 'template-pic', style: `background:${color}` }),
+			el('span', { class: 'template-name' }, name),
+			el('span', { class: 'muted' }, about));
 		out.push(el('div', { class: 'card' },
-			el('h1', {}, 'Welcome to RE:R'),
-			el('p', {}, 'To play a game, press Play on its page on an RE:R website: this app opens and joins the game.'),
-			el('p', { class: 'muted' }, 'Add a website on the left and sign in to edit your own places, or build offline below.')));
+			el('h1', {}, 'RE:R Studio'),
+			el('p', { class: 'muted' }, 'Build places here. To play a game, press Play on its page on the website.'),
+			el('h3', {}, 'New'),
+			el('div', { class: 'template-row' },
+				template('baseplate', 'Baseplate', 'Grey studded plate', '#63676b'),
+				template('grass', 'Flat grass', 'A big grass field', '#5c8a4a'),
+				template('empty', 'Empty', 'Only a spawn', '#e8e8e8')),
+			el('div', { class: 'row' },
+				el('button', { class: 'btn', onclick: () => this.openFile() }, 'Open file'))));
 
 		if (this.site) {
 			const head = el('div', { class: 'row' },
@@ -153,7 +163,7 @@ export class Home {
 			const body = [];
 			if (this.loading && !this.user) body.push(el('p', { class: 'muted' }, 'Loading...'));
 			else if (!this.user) {
-				body.push(el('p', {}, 'Sign in to see your places, edit them in the builder and publish.'),
+				body.push(el('p', {}, 'Sign in to open your places in Studio and publish them.'),
 					el('button', { class: 'btn primary', onclick: () => this.signIn() }, 'Sign in'));
 			} else {
 				body.push(el('div', { class: 'row' },
@@ -177,13 +187,6 @@ export class Home {
 			}
 			out.push(el('div', { class: 'card' }, head, ...body));
 		}
-
-		out.push(el('div', { class: 'card' },
-			el('h2', {}, 'Build offline'),
-			el('p', { class: 'muted' }, 'Make a place on this computer and save it as a file. You can open it later and publish it to one of your places.'),
-			el('div', { class: 'row' },
-				el('button', { class: 'btn primary', onclick: () => this.opts.onEdit(null) }, 'New place'),
-				el('button', { class: 'btn', onclick: () => this.openFile() }, 'Open file'))));
 
 		const style = getBodyStyle();
 		const styleButton = (value, label) => el('button', {
