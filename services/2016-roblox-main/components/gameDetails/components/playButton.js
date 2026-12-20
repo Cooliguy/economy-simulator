@@ -49,7 +49,8 @@ const PlayButton = props => {
       {error && <p className='text-danger mb-1 mt-1'>{error}</p>}
       <ActionButton label='Play' className={s.button + ' ' + buttonStyles.buyButton} onClick={onClick}></ActionButton>
       {launched && <p className='mb-1 mt-1' style={{ fontSize: '12px' }}>
-        Opening the RE:R app... Nothing happened? {launched.downloadUrl ? <a href={launched.downloadUrl}>Download the app</a> : 'Ask a staff member for the app installer'}, then press Play again.
+        Opening the RE:R app... Nothing happened? <a href={launched.url}>Click here to open RE:R</a>.
+        {' '}Not installed? {launched.downloadUrl ? <a href={launched.downloadUrl}>Download the app</a> : 'Ask a staff member for the app installer'}, then press Play again.
       </p>}
     </div>
   </div>

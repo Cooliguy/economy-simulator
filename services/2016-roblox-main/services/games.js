@@ -49,7 +49,7 @@ export const launchGame = async ({ placeId }) => {
   setTimeout(() => {
     aTag.remove();
   }, 1000);
-  return { downloadUrl: result.data.downloadUrl || null };
+  return { url: result.data.url, downloadUrl: result.data.downloadUrl || null };
 }
 
 export const multiGetPlaceDetails = ({ placeIds }) => {

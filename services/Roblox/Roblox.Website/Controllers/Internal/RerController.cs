@@ -259,8 +259,10 @@ public class RerController : ControllerBase
         Roblox.Dto.Games.GameServerJwt ticket;
         try
         {
-            // the app runs on the same computer as the browser that pressed Play, so the IP must match
-            ticket = services.gameServer.DecodeTicket(request.ticket, GetIP());
+            // No IP check here: the app and the browser on the same computer often reach the site from different
+            // addresses (IPv4 vs IPv6, a browser VPN or "secure network"), which made every join fail. The ticket
+            // is still tied to the account, lasts five minutes, and the game server accepts it only once.
+            ticket = services.gameServer.DecodeTicket(request.ticket, null);
         }
         catch (Exception)
         {

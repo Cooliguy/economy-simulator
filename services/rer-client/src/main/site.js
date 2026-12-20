@@ -63,15 +63,25 @@ async function api(origin, method, apiPath, body) {
 async function join(origin, ticket, onWaiting) {
 	const deadline = Date.now() + 90000;
 	for (;;) {
-		const res = await fetch(origin + '/rer/v1/join', {
-			method: 'POST',
-			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({ ticket }),
-			redirect: 'error',
-			signal: AbortSignal.timeout(30000),
-		});
+		let res;
+		try {
+			res = await fetch(origin + '/rer/v1/join', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ ticket }),
+				redirect: 'manual',
+				signal: AbortSignal.timeout(30000),
+			});
+		} catch (e) {
+			const why = (e && e.cause && (e.cause.code || e.cause.message)) || (e && e.message) || 'no answer';
+			throw new ApiError(`Could not reach ${origin} (${why}). Check your internet, then press Play again.`, 0);
+		}
 		const data = await res.json().catch(() => null);
-		if (!res.ok || !data) throw new ApiError(`The website answered ${res.status}`, res.status);
+		if (!res.ok || !data) {
+			throw new ApiError(res.status >= 300 && res.status < 400
+				? `${origin} sent the app to another page (${res.status}) instead of a game. Ask the site owner to check the website.`
+				: `${origin} answered ${res.status} instead of a game. Try again in a minute.`, res.status);
+		}
 		if (data.status === 'joining') return data;
 		if (data.status === 'error') throw new ApiError(data.message || 'Could not join.', 400);
 		if (Date.now() > deadline) throw new ApiError('No server became free. Try again later.', 503);
