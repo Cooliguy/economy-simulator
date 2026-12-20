@@ -1,7 +1,7 @@
 from PIL import Image
 import numpy as np, os
 # Regenerates public/img/brand/* and public/favicon.ico from the artwork in public/img/brand/source/.
-# Usage (from services/2016-roblox-main):  pip install pillow numpy  &&  python3 util/brand/cut_logos.py
+# Usage (from services/website):  pip install pillow numpy  &&  python3 util/brand/cut_logos.py
 # The crop boxes below match the current 1344x756 artwork; adjust them if the source images change.
 HERE=os.path.dirname(os.path.abspath(__file__))
 ROOT=os.path.normpath(os.path.join(HERE,'..','..'))
