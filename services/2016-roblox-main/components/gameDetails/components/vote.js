@@ -13,11 +13,28 @@ const useStyles = createUseStyles({
     background: '#52A846',
     height: '5px',
   },
-  borderLeft: {
-    borderLeft: '1px solid #c3c3c3',
+  voteButton: {
+    flex: 1,
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: '8px',
+    background: '#fff',
+    border: '1px solid #c3c3c3',
+    borderRadius: '4px',
+    padding: '6px 0',
+    fontSize: '14px',
+    fontWeight: 600,
+    color: '#343434',
+    cursor: 'pointer',
+    '&:hover': {
+      borderColor: '#00a2ff',
+      background: '#f5fbff',
+    },
   },
-  thumbsText: {
+  liked: {
     fontSize: '12px',
+    color: '#757575',
   },
 });
 
@@ -70,30 +87,21 @@ const Vote = props => {
   }
   if (votes !== null) {
     const total = votes.upVotes + votes.downVotes;
-    const greenPercent = Math.ceil((votes.upVotes / total) * 100);
-    return <div className='row mt-1'>
-      <div className='col-10 offset-1 col-lg-6 offset-lg-3'>
-        {feedback ? <p className='text-danger mb-0'>{feedback}</p> : null}
-        <div className={'row ps-3 pe-3 ' + (locked ? 'opacity-50' : '')}>
-          <div className='col-6 p-0'>
-            <div className='tiny-thumbs-up cursor-pointer' onClick={() => {
-              submitVote(true);
-            }}/>
-            <span className={s.thumbsText + ' ms-1'}>{votes.upVotes.toLocaleString()}</span>
-          </div>
-          <div className={'col-6 p-0 text-right ' + s.borderLeft}>
-            <div className='float-right'>
-              <span className={s.thumbsText}>{votes.downVotes.toLocaleString()}</span>
-              <div className='tiny-thumbs-down cursor-pointer' onClick={() => {
-                submitVote(false);
-              }}/>
-            </div>
-          </div>
-        </div>
-        <div className={s.redBg + ' mt-1'}>
-          <div className={s.greenBg} style={{width: greenPercent + '%'}} />
-        </div>
+    const greenPercent = total ? Math.round((votes.upVotes / total) * 100) : 0;
+    return <div className={'mt-2 ' + (locked ? 'opacity-50' : '')}>
+      {feedback ? <p className='text-danger mb-1 font-size-12'>{feedback}</p> : null}
+      <div className='d-flex' style={{ gap: '8px' }}>
+        <button type='button' className={s.voteButton} title='I like this game' onClick={() => submitVote(true)}>
+          <span className='tiny-thumbs-up'/> {votes.upVotes.toLocaleString()}
+        </button>
+        <button type='button' className={s.voteButton} title="I don't like this game" onClick={() => submitVote(false)}>
+          <span className='tiny-thumbs-down'/> {votes.downVotes.toLocaleString()}
+        </button>
       </div>
+      <div className={s.redBg + ' mt-2'} style={total ? undefined : { background: '#d6d6d6' }}>
+        <div className={s.greenBg} style={{width: (total ? greenPercent : 0) + '%'}} />
+      </div>
+      <p className={s.liked + ' mb-0 mt-1'}>{total ? `${greenPercent}% liked \u00B7 ${total.toLocaleString()} votes` : 'No votes yet'}</p>
     </div>
   }
 

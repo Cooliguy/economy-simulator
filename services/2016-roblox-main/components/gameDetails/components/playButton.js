@@ -8,12 +8,14 @@ import ActionButton from "../../actionButton";
 const useStyles = createUseStyles({
   buttonWrapper: {
     width: '100%',
-    maxWidth: '200px',
   },
   button: {
     width: '100%',
-    paddingTop: '2px',
-    paddingBottom: '4px',
+    paddingTop: '10px',
+    paddingBottom: '10px',
+    fontSize: '24px!important',
+    fontWeight: 700,
+    borderRadius: '4px',
   },
 })
 
@@ -45,9 +47,9 @@ const PlayButton = props => {
   }
 
   return <div className='row'>
-    <div className={'col-12 mx-auto ' + s.buttonWrapper}>
+    <div className={'col-12 ' + s.buttonWrapper}>
       {error && <p className='text-danger mb-1 mt-1'>{error}</p>}
-      <ActionButton label='Play' className={s.button + ' ' + buttonStyles.buyButton} onClick={onClick}></ActionButton>
+      <ActionButton label={'\u25B6  Play'} className={s.button + ' ' + buttonStyles.buyButton} onClick={onClick}></ActionButton>
       {launched && <p className='mb-1 mt-1' style={{ fontSize: '12px' }}>
         Opening the RE:R app... Nothing happened? <a href={launched.url}>Click here to open RE:R</a>.
         {' '}Not installed? {launched.downloadUrl ? <a href={launched.downloadUrl}>Download the app</a> : 'Ask a staff member for the app installer'}, then press Play again.

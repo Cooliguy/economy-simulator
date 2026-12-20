@@ -442,9 +442,10 @@ function skyTexture(skyColor) {
  */
 export function createWorld(renderer) {
 	const scene = new THREE.Scene();
-	const hemi = new THREE.HemisphereLight(0xffffff, 0x8c8c80, 1.1);
+	// soft and clean: plenty of sky light so shadows stay light, a warm sun, blurred shadow edges
+	const hemi = new THREE.HemisphereLight(0xffffff, 0x9a9a8c, 1.3);
 	scene.add(hemi);
-	const sun = new THREE.DirectionalLight(0xfffaf0, 1.5);
+	const sun = new THREE.DirectionalLight(0xfff6e8, 1.35);
 	sun.position.set(60, 120, 40);
 	sun.castShadow = true;
 	sun.shadow.mapSize.set(2048, 2048);
@@ -454,9 +455,12 @@ export function createWorld(renderer) {
 	sc.near = 1;
 	sc.far = 400;
 	sun.shadow.bias = -0.0005;
+	sun.shadow.normalBias = 0.04;
+	sun.shadow.radius = 4;
+	sun.shadow.blurSamples = 12;
 	scene.add(sun);
 	scene.add(sun.target);
-	const ambient = new THREE.AmbientLight(0x8a8a8a, 0.75);
+	const ambient = new THREE.AmbientLight(0x8a8a8a, 0.7);
 	scene.add(ambient);
 	renderer.shadowMap.enabled = true;
 	renderer.shadowMap.type = THREE.PCFShadowMap;
