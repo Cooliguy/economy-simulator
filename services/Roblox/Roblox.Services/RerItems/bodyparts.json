@@ -1,0 +1,245 @@
+[
+ {
+  "type": "Head",
+  "file": "blockhead",
+  "name": "Blockhead",
+  "description": "A perfectly square head. Sharp corners included.",
+  "priceTickets": 25
+ },
+ {
+  "type": "Head",
+  "file": "barrel-head",
+  "name": "Barrel Head",
+  "description": "Round on the sides, flat on top.",
+  "priceTickets": 30
+ },
+ {
+  "type": "Head",
+  "file": "round-head",
+  "name": "Round Head",
+  "description": "As round as a bouncy ball.",
+  "price": 40
+ },
+ {
+  "type": "Head",
+  "file": "tall-head",
+  "name": "Tall Head",
+  "description": "More room for thinking.",
+  "priceTickets": 35
+ },
+ {
+  "type": "Head",
+  "file": "robot-head",
+  "name": "Robot Head",
+  "description": "Beep boop. Comes with its own glowing eyes.",
+  "price": 75
+ },
+ {
+  "type": "Head",
+  "file": "pumpkin-head",
+  "name": "Pumpkin Head",
+  "description": "A carved pumpkin with a spooky grin. Limited stock!",
+  "price": 200,
+  "maxCopies": 100
+ },
+ {
+  "type": "Torso",
+  "file": "muscle-torso",
+  "name": "Muscle Torso",
+  "description": "Do you even lift?",
+  "priceTickets": 50
+ },
+ {
+  "type": "Torso",
+  "file": "robot-torso",
+  "name": "Robot Torso",
+  "description": "Shiny metal with blinking lights.",
+  "price": 60
+ },
+ {
+  "type": "Torso",
+  "file": "round-belly",
+  "name": "Round Belly",
+  "description": "Too much pizza. No regrets.",
+  "priceTickets": 40
+ },
+ {
+  "type": "Torso",
+  "file": "knight-torso",
+  "name": "Knight Armor",
+  "description": "A shiny breastplate with gold trim.",
+  "price": 80
+ },
+ {
+  "type": "RightArm",
+  "file": "right-muscle-arm",
+  "name": "Right Muscle Arm",
+  "description": "Big arms for big hugs.",
+  "priceTickets": 30
+ },
+ {
+  "type": "LeftArm",
+  "file": "left-muscle-arm",
+  "name": "Left Muscle Arm",
+  "description": "Big arms for big hugs.",
+  "priceTickets": 30
+ },
+ {
+  "type": "RightArm",
+  "file": "right-robot-arm",
+  "name": "Right Robot Arm",
+  "description": "Metal arm with a two-finger claw.",
+  "price": 40
+ },
+ {
+  "type": "LeftArm",
+  "file": "left-robot-arm",
+  "name": "Left Robot Arm",
+  "description": "Metal arm with a two-finger claw.",
+  "price": 40
+ },
+ {
+  "type": "RightArm",
+  "file": "right-knight-arm",
+  "name": "Right Knight Arm",
+  "description": "Armored arm with a round shoulder plate.",
+  "price": 45
+ },
+ {
+  "type": "LeftArm",
+  "file": "left-knight-arm",
+  "name": "Left Knight Arm",
+  "description": "Armored arm with a round shoulder plate.",
+  "price": 45
+ },
+ {
+  "type": "RightLeg",
+  "file": "right-robot-leg",
+  "name": "Right Robot Leg",
+  "description": "Stomps. Loudly.",
+  "price": 40
+ },
+ {
+  "type": "LeftLeg",
+  "file": "left-robot-leg",
+  "name": "Left Robot Leg",
+  "description": "Stomps. Loudly.",
+  "price": 40
+ },
+ {
+  "type": "RightLeg",
+  "file": "right-knight-leg",
+  "name": "Right Knight Leg",
+  "description": "Armored leg with an iron boot.",
+  "price": 45
+ },
+ {
+  "type": "LeftLeg",
+  "file": "left-knight-leg",
+  "name": "Left Knight Leg",
+  "description": "Armored leg with an iron boot.",
+  "price": 45
+ },
+ {
+  "type": "RightLeg",
+  "file": "peg-leg",
+  "name": "Peg Leg",
+  "description": "Arr! A wooden right leg for a true pirate.",
+  "priceTickets": 35
+ },
+ {
+  "type": "Gear",
+  "file": "iron-sword",
+  "name": "Iron Sword",
+  "description": "A trusty iron sword. Press 1 in a game to take it out.",
+  "price": 75
+ },
+ {
+  "type": "Gear",
+  "file": "wooden-sword",
+  "name": "Wooden Sword",
+  "description": "For practice. Mostly harmless.",
+  "priceTickets": 15
+ },
+ {
+  "type": "Gear",
+  "file": "magic-wand",
+  "name": "Magic Wand",
+  "description": "Sparkly! Does not grant wishes.",
+  "price": 60
+ },
+ {
+  "type": "Gear",
+  "file": "flashlight",
+  "name": "Flashlight",
+  "description": "For dark places and spooky games.",
+  "priceTickets": 20
+ },
+ {
+  "type": "Gear",
+  "file": "red-balloon",
+  "name": "Red Balloon",
+  "description": "Hold on tight!",
+  "priceTickets": 25
+ },
+ {
+  "type": "Gear",
+  "file": "pizza-slice",
+  "name": "Pizza Slice",
+  "description": "Hot and cheesy. Do not drop it.",
+  "priceTickets": 10
+ },
+ {
+  "type": "Package",
+  "file": "robot-package",
+  "name": "Robot",
+  "description": "Turn into a robot: head, torso, arms and legs.",
+  "price": 250,
+  "items": [
+   "robot-head",
+   "robot-torso",
+   "right-robot-arm",
+   "left-robot-arm",
+   "right-robot-leg",
+   "left-robot-leg"
+  ]
+ },
+ {
+  "type": "Package",
+  "file": "strongman-package",
+  "name": "Strongman",
+  "description": "The muscle torso and both muscle arms.",
+  "priceTickets": 90,
+  "items": [
+   "muscle-torso",
+   "right-muscle-arm",
+   "left-muscle-arm"
+  ]
+ },
+ {
+  "type": "Package",
+  "file": "knight-package",
+  "name": "Knight",
+  "description": "A full suit of armor and an iron sword.",
+  "price": 220,
+  "items": [
+   "knight-torso",
+   "right-knight-arm",
+   "left-knight-arm",
+   "right-knight-leg",
+   "left-knight-leg",
+   "iron-sword"
+  ]
+ },
+ {
+  "type": "Package",
+  "file": "pirate-package",
+  "name": "Pirate",
+  "description": "A peg leg and an eye patch. Arr!",
+  "priceTickets": 50,
+  "items": [
+   "peg-leg",
+   "eye-patch"
+  ]
+ }
+]

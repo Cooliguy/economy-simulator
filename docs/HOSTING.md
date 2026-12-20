@@ -239,7 +239,7 @@ If you don't want to use `app.js`:
 | **The app can't connect to a game** | The game server isn't running (`node app.js status`). With `GameConnection` set to `direct`: ports 53640–53649 are closed, or the game host is behind Cloudflare's orange cloud |
 | **The website is down but other things run** | Check `logs/website.log`. A secret is often missing or still says `CHANGE_ME` |
 | **Games won't start ("Cannot start game server")** | The game server must reach the website on its current port. `node app.js start` sets this each time; look for `game server reaches the website at …` in the output |
-| **A hat or accessory doesn't show** | Only RE:R models (.glb, see below) are drawn. Old Roblox hats and gear have no RE:R model. Gear can't be made yet |
+| **A hat or accessory doesn't show** | Only RE:R models (.glb, see below) are drawn. Old Roblox hats, gear and body parts have no RE:R model |
 
 ## Changing an account's user id
 
@@ -268,6 +268,14 @@ Accessories are 3D models you make yourself. Staff with *Create Item* make them 
 4. On Create Item choose the type (Hat, Hair, Face, Neck, Shoulder, Front, Back or Waist accessory), upload the .glb, set a Tix price, and press **Create Asset**.
 
 Limits: 20,000 triangles, 4 MB, pictures up to 1024 × 1024 (PNG or JPEG, inside the file), and it must stay near the character. The website draws the catalog picture and avatar pictures from the model, and the RE:R app puts it on the character in games (it moves with the body). **Update Item Model** uploads a new version of an accessory.
+
+**Body parts and gear** are made the same way (choose Head, Torso, Right/Left Arm, Right/Left Leg or Gear on Create Item):
+
+- A body part takes the place of that part of the character and swings from the same joint. Materials coloured pure white (#ffffff, no picture) are *skin*: they take the player's body colour, and shirts, pants and the face are drawn on them. Other colours stay as they are.
+- Gear is modelled in the character's right hand with the arm hanging down. In games, players press **1** (or click the slot at the bottom of the screen) to take it out: the right arm is raised straight forward and the gear turns with it. Avatar pictures show it held out.
+- A **Package** bundles items (body parts, accessories, gear): buying it gives every item inside, and wearing it wears them all.
+
+The site also adds a set of starter items to the catalog by itself (faces, shirts, pants, t-shirts, accessories, heads, torsos, arms, legs, gear and packages; see `services/Roblox/Roblox.Services/RerItems`). Each one is added once, owned by the site owner, and can be edited or taken off sale like any other item.
 
 ### Copying your own Roblox items
 

@@ -155,7 +155,7 @@ public class StarterItemsService : ServiceBase, IService
             using var glb = LoadResource(entry.file + ".glb");
             if (!await assets.ValidateAssetFile(glb, type))
             {
-                Console.WriteLine($"[warning] starter item {entry.file} is not a usable model: " + (Roblox.Services.RerAccessory.IsAccessory(type) ? "accessory check failed" : "file check failed"));
+                Console.WriteLine($"[warning] starter item {entry.file} is not a usable model: " + (Roblox.Services.RerAccessory.IsModelItem(type) ? "model check failed" : "file check failed"));
                 return null;
             }
             glb.Position = 0;

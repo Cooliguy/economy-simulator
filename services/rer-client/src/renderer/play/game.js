@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { createWorld, makeRenderer, fitToCanvas, meshOpacity, studsEnabled, setStudsEnabled } from '../common/world.js';
 import { sounds, soundEnabled, setSoundEnabled } from '../common/sounds.js';
 import { pictureLoader, accessoryLoader } from '../common/pictures.js';
-import { Character } from '../common/character.js';
+import { Character, baseState } from '../common/character.js';
 import { el } from '../ui.js';
 import placeLib from 'rer-engine/src/place.js';
 import physics from 'rer-engine/src/physics.js';
@@ -128,7 +128,12 @@ export class GameView {
 			),
 		};
 		this.menu = el('div', { class: 'overlay classic-menu hidden' }, ...Object.values(this.panels));
-		root.append(this.canvas, this.topLeft, this.board, this.chat, this.banner, this.health, this.consoleEl, this.menu, this.loading);
+		// the classic backpack: one slot for the gear the player wears (press 1 or click it to take it out)
+		this.backpack = el('div', { class: 'hud hud-backpack classic-backpack hidden' },
+			(this.gearSlot = el('button', { class: 'classic-slot', onclick: () => { this.toggleGear(); this.canvas.focus(); } },
+				el('span', { class: 'classic-slot-key' }, '1'),
+				(this.gearLabel = el('span', { class: 'classic-slot-name' }, 'Gear')))));
+		root.append(this.canvas, this.topLeft, this.board, this.chat, this.banner, this.health, this.backpack, this.consoleEl, this.menu, this.loading);
 		this.container.append(root);
 		this.shadows = true;
 		this.renderSettings();
@@ -166,6 +171,7 @@ export class GameView {
 			if (e.code === 'KeyO') this.camDist = Math.min(80, this.camDist * 1.25);
 			if (e.code === 'Comma') this.camYawTarget = (this.camYawTarget ?? this.camYaw) + Math.PI / 4;
 			if (e.code === 'Period') this.camYawTarget = (this.camYawTarget ?? this.camYaw) - Math.PI / 4;
+			if (e.code === 'Digit1' && !e.repeat) this.toggleGear();
 			this.keys.add(e.code);
 			if (e.code === 'Space') e.preventDefault();
 		};
@@ -397,6 +403,14 @@ export class GameView {
 		this.collision.update(p);
 	}
 
+	/** Take the gear out, or put it away. */
+	toggleGear() {
+		if (!this.character || !this.character.hasGear) return;
+		this.holding = !this.holding;
+		this.gearSlot.classList.toggle('active', this.holding);
+		sounds.click();
+	}
+
 	addPlayer(p) {
 		this.players.set(p.id, { id: p.id, name: p.name, stats: p.stats || {}, health: p.health, maxHealth: p.maxHealth });
 		if (this.me && p.id === this.me.id) return;
@@ -426,6 +440,11 @@ export class GameView {
 		const meInfo = mine;
 		this.character = new Character({ name: meInfo.name, appearance: meInfo.appearance, showName: false, loadPicture: this.loadPicture, loadAccessory: this.loadAccessory });
 		this.world.scene.add(this.character.root);
+		this.holding = false;
+		if (this.character.hasGear) {
+			this.gearLabel.textContent = this.character.gearName;
+			this.backpack.classList.remove('hidden');
+		}
 		this.loading.classList.add('hidden');
 		if (m.you.isCreator) this.addChat(null, 'You made this place: press F9 to see script output.', 'system');
 		this.renderBoard();
@@ -504,6 +523,7 @@ export class GameView {
 		if (dead) state = 'dead';
 		else if (!this.local.grounded) state = this.local.velocity[1] > 0 ? 'jump' : 'fall';
 		else if (moving) state = 'walk';
+		if (this.holding && !dead) state += '+tool';
 
 		// tell the server where we are, 20 times a second
 		if (now - this.lastSend > 50 && !dead) {
@@ -539,8 +559,9 @@ export class GameView {
 			// other players' sounds: quieter the further away they are, silent past 60 studs
 			const near = () => Math.max(0, 1 - r.character.root.position.distanceTo(this.character.root.position) / 60);
 			if (!r.character.onStep) r.character.onStep = () => sounds.step(near() * 0.7);
-			if (b.state === 'jump' && r.character.state !== 'jump' && r.character.state !== 'fall') sounds.jump(near() * 0.8);
-			if (b.state === 'dead' && r.character.state !== 'dead') sounds.die();
+			const remoteState = baseState(b.state);
+			if (remoteState === 'jump' && r.character.state !== 'jump' && r.character.state !== 'fall') sounds.jump(near() * 0.8);
+			if (remoteState === 'dead' && r.character.state !== 'dead') sounds.die();
 			r.character.animate(b.state, dt);
 			const info = this.players.get(r.id);
 			if (info && info.maxHealth) r.character.setHealth(info.health / info.maxHealth);

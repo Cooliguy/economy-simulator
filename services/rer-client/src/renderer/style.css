@@ -297,6 +297,20 @@ input[type=color] { padding: 0; width: 40px; height: 26px; }
 .classic-health-bar { flex: 1; height: 12px; background: #d42a2a; border: 2px solid #111; }
 .classic-health .health-fill { background: #3fd13f; }
 
+/* the backpack: gear slots along the bottom middle, a grey box with the key number and the item's name */
+.classic-backpack { left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; gap: 6px; }
+.classic-backpack.hidden { display: none; }
+.classic-slot {
+	position: relative; width: 74px; height: 74px; padding: 4px; background: rgba(120, 120, 120, .55);
+	border: 2px solid #3a3a3a; border-radius: 2px; color: #fff; cursor: pointer; display: flex; align-items: center;
+	justify-content: center; font: bold 12px Arial, Helvetica, sans-serif; text-align: center;
+	text-shadow: 1px 1px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000;
+}
+.classic-slot:hover { background: rgba(150, 150, 150, .65); }
+.classic-slot.active { border-color: #1e9b3a; background: rgba(60, 150, 80, .6); }
+.classic-slot-key { position: absolute; left: 4px; top: 2px; font-size: 13px; }
+.classic-slot-name { overflow: hidden; max-height: 44px; line-height: 14px; word-break: break-word; }
+
 /* chat: plain outlined text, no box */
 .classic-chat { top: 40px; left: 8px; width: min(420px, 44vw); }
 .classic-chat .chat-log { background: none; padding: 2px 0; font: bold 14px Arial, Helvetica, sans-serif; max-height: 180px; }

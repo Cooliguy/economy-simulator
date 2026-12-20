@@ -329,6 +329,8 @@ class Game extends EventEmitter {
 const COLOR_KEYS = ['head', 'torso', 'leftArm', 'rightArm', 'leftLeg', 'rightLeg'];
 const PICTURE_KEYS = ['face', 'shirt', 'pants', 'tshirt'];
 const MAX_ACCESSORIES = 10;
+const BODY_SLOTS = ['head', 'torso', 'leftArm', 'rightArm', 'leftLeg', 'rightLeg'];
+
 function cleanAppearance(a) {
 	if (!a || typeof a !== 'object') return null;
 	const out = {};
@@ -341,6 +343,21 @@ function cleanAppearance(a) {
 	if (typeof a.accessories === 'string' && a.accessories.length <= 300) {
 		const ids = [...new Set(a.accessories.split(',').filter((id) => /^[1-9][0-9]{0,17}$/.test(id)))].slice(0, MAX_ACCESSORIES);
 		if (ids.length) out.accessories = ids.join(',');
+	}
+	// body parts that replace the plain ones: "slot:id" pairs, one per slot
+	if (typeof a.bodyParts === 'string' && a.bodyParts.length <= 200) {
+		const parts = {};
+		for (const pair of a.bodyParts.split(',')) {
+			const [slot, id] = pair.split(':');
+			if (BODY_SLOTS.includes(slot) && /^[1-9][0-9]{0,17}$/.test(id || '')) parts[slot] = id;
+		}
+		const list = Object.entries(parts).map(([slot, id]) => slot + ':' + id);
+		if (list.length) out.bodyParts = list.join(',');
+	}
+	// gear held in the hand, and its name for the backpack slot
+	if (typeof a.gear === 'string' && /^[1-9][0-9]{0,17}$/.test(a.gear)) {
+		out.gear = a.gear;
+		if (typeof a.gearName === 'string') out.gearName = a.gearName.replace(/[\u0000-\u001f]/g, '').slice(0, 40);
 	}
 	return Object.keys(out).length ? out : null;
 }

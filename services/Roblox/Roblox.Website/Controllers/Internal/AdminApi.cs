@@ -2284,14 +2284,12 @@ Thank you for your understanding,
     }
 
     /// <summary>
-    /// RE:R items: accessories must be RE:R 3D models (.glb), and gear does not exist in RE:R games yet. Gives the
-    /// reason a file is refused; leaves the stream at its start.
+    /// RE:R items: accessories, body parts and gear must be RE:R 3D models (.glb). Gives the reason a file is
+    /// refused; leaves the stream at its start.
     /// </summary>
     private static async Task CheckRerItemFile(Stream file, Type assetType)
     {
-        if (assetType == Type.Gear)
-            throw new StaffException("RE:R games have no gear yet, so gear items can't be made.");
-        if (Roblox.Services.RerAccessory.IsAccessory(assetType))
+        if (Roblox.Services.RerAccessory.IsModelItem(assetType))
         {
             var problem = await Roblox.Services.AssetsService.CheckAccessoryFile(file);
             if (problem != null) throw new StaffException(problem);
