@@ -516,6 +516,7 @@ export class GameView {
 		const p = this.local.position;
 		this.character.root.position.set(p[0], p[1], p[2]);
 		this.character.root.rotation.y = lerpAngle(this.character.root.rotation.y, this.yaw, Math.min(1, dt * 15));
+		if (!this.character.onStep) this.character.onStep = () => sounds.step(1);
 		this.character.animate(state, dt);
 
 		// draw others, a little in the past so movement is smooth
@@ -535,6 +536,10 @@ export class GameView {
 			const k = b.t > a.t ? Math.max(0, Math.min(1, (renderT - a.t) / (b.t - a.t))) : 1;
 			r.character.root.position.set(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k, a.z + (b.z - a.z) * k);
 			r.character.root.rotation.y = lerpAngle(a.yaw, b.yaw, k);
+			// other players' sounds: quieter the further away they are, silent past 60 studs
+			const near = () => Math.max(0, 1 - r.character.root.position.distanceTo(this.character.root.position) / 60);
+			if (!r.character.onStep) r.character.onStep = () => sounds.step(near() * 0.7);
+			if (b.state === 'jump' && r.character.state !== 'jump' && r.character.state !== 'fall') sounds.jump(near() * 0.8);
 			if (b.state === 'dead' && r.character.state !== 'dead') sounds.die();
 			r.character.animate(b.state, dt);
 			const info = this.players.get(r.id);

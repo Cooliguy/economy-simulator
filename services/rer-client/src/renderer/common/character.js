@@ -714,12 +714,17 @@ export class Character {
 		let leg = 0;
 		let lift = 0;
 		if (state === 'walk') {
+			// a footstep each time a leg swings through (twice per stride)
+			const stepBefore = Math.floor(this.phase / Math.PI);
 			this.phase += dt * 9;
+			if (Math.floor(this.phase / Math.PI) !== stepBefore && this.onStep) this.onStep();
 			arm = Math.sin(this.phase) * 0.8;
 			leg = Math.sin(this.phase) * 0.7;
 		} else if (state === 'jump' || state === 'fall') {
-			lift = state === 'jump' ? -2.6 : -2.2;
-			leg = 0.25;
+			// the classic jump: both arms straight up (a touch forward), legs straight. Characters face -Z, so a
+			// positive turn about X swings a hanging arm forward and up.
+			lift = state === 'jump' ? 3.0 : 2.7;
+			leg = 0;
 		} else {
 			this.phase += dt * 2;
 			arm = Math.sin(this.phase) * 0.05;
