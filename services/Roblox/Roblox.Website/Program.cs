@@ -227,7 +227,8 @@ Task.Run(async () =>
     using var assets = Roblox.Services.ServiceProvider.GetOrCreate<AssetsService>();
     await assets.FixAssetImagesWithoutMetadata();
 });
-// The main map (a Baseplate game owned by the site owner): made once the owner exists, checked every 5 minutes.
+// The main map (a Baseplate game owned by the site owner) and the starter faces in the catalog: made once the
+// owner exists, checked every 5 minutes.
 Task.Run(async () =>
 {
     await Task.Delay(TimeSpan.FromSeconds(10));
@@ -237,6 +238,8 @@ Task.Run(async () =>
         {
             using var rer = Roblox.Services.ServiceProvider.GetOrCreate<RerGameService>();
             await rer.EnsureMainPlace();
+            using (var faces = Roblox.Services.ServiceProvider.GetOrCreate<StarterFacesService>())
+                await faces.EnsureStarterFaces();
             while (await rer.RedrawMissingAvatars() == 25) { } // draw all avatars that have no picture yet
         }
         catch (Exception e)
