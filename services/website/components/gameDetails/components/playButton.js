@@ -54,8 +54,14 @@ const PlayButton = props => {
     }
     setError(null);
     if (touch) {
-      // phones and tablets: play right here in the browser
-      window.location.href = browserPlayUrl(props.placeId);
+      // phones and tablets: play right here in the browser (if this site has built the browser player)
+      fetch(browserPlayUrl(props.placeId), { method: 'HEAD', credentials: 'same-origin' }).then(r => {
+        if (r.ok) {
+          window.location.href = browserPlayUrl(props.placeId);
+          return;
+        }
+        setError('Playing on phones and tablets is not set up on this site yet. Ask the site owner to update it, or play on a computer with the RE:R app.');
+      }).catch(() => setError('Could not reach the website. Check your internet, then try again.'));
       return;
     }
     launchGame({

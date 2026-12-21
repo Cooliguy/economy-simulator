@@ -561,17 +561,8 @@ async function buildAll(launcher) {
 	// The upstream code has hundreds of old compiler warnings; only show errors so real problems stand out.
 	await run(which('dotnet') || 'dotnet', ['build', path.join(DIR.website, 'Roblox.Website.csproj'), '-c', 'Release', '-nologo', '-v', 'q', '-clp:ErrorsOnly']);
 
-	if (launcher.services.gameServer) {
-		// before the frontend: it serves the player from its public folder (/rer-play/play.html)
-		step('Building the browser game player (phones and tablets)');
-		try {
-			if (!exists(path.join(DIR.webPlayer, 'node_modules', 'esbuild'))) await npmInstall(DIR.webPlayer);
-			await run(process.execPath, ['build.js'], { cwd: DIR.webPlayer });
-		} catch (e) {
-			// the rest of the site works without it: only playing in a browser is missing
-			warn('The browser game player was not built (' + (e && e.message) + '). Phones and tablets cannot play until it is.');
-		}
-	}
+	// before the frontend: it serves the player from its public folder (/rer-play/play.html)
+	if (launcher.services.gameServer) await buildWebPlayer();
 
 	step('Building the frontend');
 	await run(process.execPath, [path.join('node_modules', 'next', 'dist', 'bin', 'next'), 'build'], { cwd: DIR.frontend, env: { NEXT_TELEMETRY_DISABLED: '1' } });
@@ -587,6 +578,20 @@ async function buildAll(launcher) {
 		warn('Go is not installed, so the upload validation service was not built. Uploads stay disabled.');
 	}
 }
+
+/** The browser game player (phones and tablets). Never fatal: the rest of the site works without it. */
+async function buildWebPlayer() {
+	step('Building the browser game player (phones and tablets)');
+	try {
+		if (!exists(path.join(DIR.webPlayer, 'node_modules', 'esbuild')) || !exists(path.join(DIR.webPlayer, 'node_modules', 'three'))) await npmInstall(DIR.webPlayer);
+		await run(process.execPath, ['build.js'], { cwd: DIR.webPlayer });
+		return true;
+	} catch (e) {
+		warn('The browser game player was not built (' + (e && e.message) + '). Phones and tablets cannot play until it is.');
+		return false;
+	}
+}
+const webPlayerBuilt = () => exists(path.join(DIR.frontend, 'public', 'rer-play', 'play.html'));
 
 function websiteDll() {
 	const base = path.join(DIR.website, 'bin', 'Release');
@@ -691,6 +696,9 @@ async function start(flags, page = null) {
 		await writeFrontendConfig(settings);
 		await run(process.execPath, [path.join('node_modules', 'next', 'dist', 'bin', 'next'), 'build'], { cwd: DIR.frontend, env: { NEXT_TELEMETRY_DISABLED: '1' } });
 	}
+	// An update is built by the app.js that was running before it, which may be older than the browser player:
+	// build the player now if it is missing (before the frontend starts, which only sees public files present then).
+	if (want.frontend && launcher.services.gameServer && exists(DIR.webPlayer) && !webPlayerBuilt()) await buildWebPlayer();
 	if (Number(settings.OwnerUserId || 0) === 0) warn('No site owner is set yet - run "node app.js owner-invite" (see the end of this output).');
 
 	const services = [];
@@ -1202,7 +1210,13 @@ async function getUpdate({ beforeBuild } = {}) {
 
 	const after = packageListHashes(dirs);
 	for (const dir of dirs) {
-		if (before[dir] !== after[dir] || !exists(path.join(dir, 'node_modules'))) await npmInstall(dir);
+		if (!(before[dir] !== after[dir] || !exists(path.join(dir, 'node_modules')))) continue;
+		if (dir === DIR.webPlayer) {
+			// optional: buildWebPlayer() reports it if this fails
+			await npmInstall(dir).catch((e) => warn('Installing the browser game player failed: ' + e.message));
+			continue;
+		}
+		await npmInstall(dir);
 	}
 	await writeFrontendConfig(loadAppSettings());
 	if (beforeBuild) await beforeBuild();
