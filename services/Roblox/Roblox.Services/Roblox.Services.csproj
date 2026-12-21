@@ -24,6 +24,8 @@
       <EmbeddedResource Include="..\..\rer-client\src\renderer\common\character-mesh.json" LogicalName="character-mesh.json" />
       <!-- The starter faces and their names and prices (RerFaces/faces.json). -->
       <EmbeddedResource Include="RerFaces\*.png;RerFaces\faces.json" LogicalName="RerFaces/%(Filename)%(Extension)" />
+      <!-- The starter games: place files and their names (RerGames/games.json). -->
+      <EmbeddedResource Include="RerGames\*.json" LogicalName="RerGames/%(Filename)%(Extension)" />
     </ItemGroup>
 
     <ItemGroup>

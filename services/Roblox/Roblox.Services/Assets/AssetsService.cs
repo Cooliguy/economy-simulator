@@ -883,8 +883,12 @@ public class AssetsService : ServiceBase, IService
                 // todo: create icon with same method as tee shirt render (no bg), but crop result to circle
                 throw new Exception("NotImplemented");
             case Models.Assets.Type.Place:
-                thumbRequests.Add(CreateGameThumbnail(assetId, cancellationToken));
-                thumbRequests.Add(CreateGameIcon(assetId, default, cancellationToken));
+                // one after the other: both use this service's database connection, which can't run two commands at once
+                thumbRequests.Add(((Func<Task>)(async () =>
+                {
+                    await CreateGameThumbnail(assetId, cancellationToken);
+                    await CreateGameIcon(assetId, default, cancellationToken);
+                }))());
                 break;
             case Models.Assets.Type.Mesh:
             case Models.Assets.Type.MeshPart:
