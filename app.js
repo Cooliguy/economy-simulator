@@ -577,6 +577,7 @@ async function buildAll(launcher) {
 	} else if (launcher.services.assetValidation) {
 		warn('Go is not installed, so the upload validation service was not built. Uploads stay disabled.');
 	}
+	markBuilt();
 }
 
 /** The browser game player (phones and tablets). Never fatal: the rest of the site works without it. */
@@ -1081,6 +1082,7 @@ function help() {
 // Updates: find new code on GitHub, download it, install and build it, restart on it
 // ---------------------------------------------------------------------------------------------------------
 const VERSION_FILE = path.join(ROOT, '.rer-version'); // the commit downloaded code came from (not used with git)
+const BUILT_FILE = path.join(ROOT, '.rer-built'); // the commit that was last built all the way through
 const UPDATE_EXIT_CODE = 75; // "restart me on the new code", for the supervisor in main()
 
 function updateMinutes() {
@@ -1126,6 +1128,33 @@ async function latestCommit() {
 	const m = new RegExp(`(?:^|\\n)[0-9a-f]{4}([0-9a-f]{40}) refs/heads/${branch}(?:\\0|\\n)`).exec(text);
 	if (!m) throw new UserError(`Branch ${BRANCH} was not found in ${REPO}`);
 	return m[1];
+}
+
+/** Remember that the code as it is now was built all the way through. */
+function markBuilt() {
+	const sha = currentCommit();
+	if (sha) fs.writeFileSync(BUILT_FILE, sha + '\n');
+}
+
+/**
+ * True when the code is newer than the last build that finished, for example when a build was stopped halfway
+ * (out of memory, a restart) after the new code was already downloaded.
+ */
+function needsBuild() {
+	const sha = currentCommit();
+	if (!sha) return false;
+	try {
+		return fs.readFileSync(BUILT_FILE, 'utf8').trim() !== sha;
+	} catch { /* none yet: written by app.js versions from this one on */ }
+	// no record yet: the frontend build is up to date when it is newer than the code
+	const buildId = path.join(DIR.frontend, '.next', 'BUILD_ID');
+	if (!exists(buildId)) return true;
+	let codeTime = 0;
+	if (isGitCheckout()) codeTime = Number(capture('git', ['log', '-1', '--format=%ct'], { cwd: ROOT }).out.trim()) * 1000 || 0;
+	else if (exists(VERSION_FILE)) codeTime = fs.statSync(VERSION_FILE).mtimeMs;
+	if (fs.statSync(buildId).mtimeMs < codeTime) return true;
+	markBuilt();
+	return false;
 }
 
 function currentCommit() {
@@ -1185,10 +1214,10 @@ async function getUpdate({ beforeBuild } = {}) {
 		const r = capture('git', ['fetch', '--quiet', 'origin', BRANCH], { cwd: ROOT });
 		if (r.code !== 0) throw new UserError('git fetch failed: ' + r.out.trim().split('\n').pop());
 		latest = capture('git', ['rev-parse', 'FETCH_HEAD'], { cwd: ROOT }).out.trim();
-		if (capture('git', ['merge-base', '--is-ancestor', latest, 'HEAD'], { cwd: ROOT }).code === 0) return false;
+		if (capture('git', ['merge-base', '--is-ancestor', latest, 'HEAD'], { cwd: ROOT }).code === 0) return buildIfNeeded({ beforeBuild });
 	} else {
 		latest = await latestCommit();
-		if (currentCommit() === latest) return false;
+		if (currentCommit() === latest) return buildIfNeeded({ beforeBuild });
 	}
 	const current = currentCommit();
 	step(`New code on ${BRANCH}: ${current ? current.slice(0, 7) : 'unknown'} -> ${latest.slice(0, 7)}`);
@@ -1218,6 +1247,21 @@ async function getUpdate({ beforeBuild } = {}) {
 		}
 		await npmInstall(dir);
 	}
+	await writeFrontendConfig(loadAppSettings());
+	if (beforeBuild) await beforeBuild();
+	await buildAll(launcher);
+	return true;
+}
+
+/** The newest code is here already: build it if its build never finished. Returns true when it built. */
+async function buildIfNeeded({ beforeBuild } = {}) {
+	if (!needsBuild()) return false;
+	step('The newest code is here, but its build never finished: building it now');
+	const launcher = loadLauncher();
+	const dirs = [DIR.api, DIR.frontend, DIR.admin];
+	if (launcher.services.gameServer) dirs.push(DIR.engine, DIR.gameServer);
+	// (not npm ci everywhere: it empties node_modules, which the running site still uses)
+	for (const dir of dirs) if (!exists(path.join(dir, 'node_modules'))) await npmInstall(dir);
 	await writeFrontendConfig(loadAppSettings());
 	if (beforeBuild) await beforeBuild();
 	await buildAll(launcher);

@@ -27,3 +27,4 @@ dump.rdb
 .rer-code.tar.gz
 .rer-node-compat.cjs
 .rer-last-step
+.rer-built
