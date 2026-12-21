@@ -17,6 +17,10 @@ const useStyles = createUseStyles({
     background: '#fff',
     padding: '10px 12px',
     minWidth: '970px',
+    // phones and tablets: one column instead of a 970 pixel wide page
+    '@media(max-width: 991px)': {
+      minWidth: 0,
+    },
   }
 })
 
@@ -61,12 +65,12 @@ const MyGroups = props => {
     }
   }, [store.groups, props.id]);
 
-  const groupCol = auth.isAuthenticated ? 'col-7 ps-0' : 'col-8 mx-auto';
+  const groupCol = auth.isAuthenticated ? 'col-12 col-lg-7 ps-lg-0' : 'col-12 col-lg-8 mx-auto';
 
   return <div className={'container ' + s.groupsContainer}>
     <div className='row'>
       {auth.isAuthenticated ?
-        <div className='col-3'>
+        <div className='col-12 col-lg-3'>
           <SideBar />
         </div> : null}
       <div className={groupCol}>
@@ -77,7 +81,7 @@ const MyGroups = props => {
           </div>
         </div>
       </div>
-      <div className='col-2 ps-0'>
+      <div className='col-12 col-lg-2 ps-lg-0'>
         {groupPageStore.info && groupPageStore.info.owner && groupPageStore.info.owner.userId === auth.userId && <Currency groupId={groupPageStore.groupId}/>}
         <div className='mt-2'>
           <GroupControls/>

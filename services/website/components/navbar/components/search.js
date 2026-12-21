@@ -99,7 +99,7 @@ const Search = props => {
     setShowSearchThing(query !== '');
   }, [query]);
 
-  return <div className='col-12 col-lg-5'>
+  return <div className='col-12 col-lg-5 rer-nav-search'>
     <div style={{ width: '100%' }}>
       <div className={s.wrapper}>
         <input ref={inputRef} value={query} className={`form-control ${s.searchInput}`} placeholder='Search' onInput={(v) => {

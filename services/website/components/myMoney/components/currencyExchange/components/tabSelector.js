@@ -4,7 +4,7 @@ import ExchangeStore from "../stores/exchangeStore";
 
 const TabSelector = props => {
   const store = ExchangeStore.useContainer();
-  return <div className='col-2'>
+  return <div className='col-12 col-md-2'>
     <ActionButton label='Trade' onClick={() => {
       store.setNewPositionVisible(true);
     }} />

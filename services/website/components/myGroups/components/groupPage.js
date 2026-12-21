@@ -102,7 +102,7 @@ const GroupPage = props => {
 
   if (!store.info || !store.games) return null;
   return <div className='row mt-4 me-2 ms-2'>
-    <div className='col-3'>
+    <div className='col-4 col-md-3'>
       <div className={s.iconWrapper}>
         <img className={s.icon} src={icon}/>
       </div>
@@ -130,7 +130,7 @@ const GroupPage = props => {
         </div>
       }
     </div>
-    <div className='col-9 ps-0'>
+    <div className='col-8 col-md-9 ps-0'>
       <h2>{store.info.name}</h2>
       <p className={s.description}>{store.info.description}</p>
       {store.permissions['viewStatus'] && store.info.shout && store.info.shout.body && <div className='row'>
@@ -147,7 +147,7 @@ const GroupPage = props => {
         </div>
       </div>}
       {store.permissions['postToStatus'] && <div className='row'>
-        <div className='col-10 mt-4'>
+        <div className='col-12 col-md-10 mt-4'>
           <div className='row'>
             <div className='col-8 pe-0'>
               <input ref={shoutRef} type='text' placeholder='Enter your shout' className={s.input} maxLength={255} />

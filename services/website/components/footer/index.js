@@ -36,10 +36,10 @@ const Footer = props => {
   const s = useFooterStyles();
   return <footer className={s.footer}>
     <div className={'container mt-4 mb-0 ' + s.footerContainer}>
-      <div className='row'>
+      <div className='row rer-footer'>
         {
           Object.getOwnPropertyNames(footerLinks).map(v => {
-            return <div className='col-2 mb-2' key={v}>
+            return <div className='col-2 mb-2 rer-footer-link' key={v}>
               <h2 className={s.text + ' ' + s.link}>
                 <a className={s.text + ' ' + s.link} href={v}>{footerLinks[v]}</a>
               </h2>

@@ -19,12 +19,31 @@ export const useStyles = createUseStyles({
     marginLeft: '-4px',
     '&>div': {
       flex: '0 0 auto',
-    }
+    },
+    // phones: swipe through the games instead of paging with buttons
+    '@media(max-width: 767px)': {
+      overflowX: 'auto',
+      scrollSnapType: 'x mandatory',
+      WebkitOverflowScrolling: 'touch',
+      scrollbarWidth: 'none',
+      marginLeft: 0,
+      marginRight: 0,
+      paddingBottom: '4px',
+      '&::-webkit-scrollbar': {
+        display: 'none',
+      },
+    },
   },
   gameCard: {
     width: '170px',
     paddingLeft: '5px',
     paddingRight: '5px',
+    // two and a bit cards across, so it's clear the row scrolls
+    '@media(max-width: 767px)': {
+      width: '42vw',
+      maxWidth: '170px',
+      scrollSnapAlign: 'start',
+    },
   },
   pagerButton: {
     border: '1px solid #c3c3c3',
@@ -37,6 +56,9 @@ export const useStyles = createUseStyles({
     boxShadow: '0 0 3px 0 #ccc',
     '&:hover': {
       color: 'black',
+    },
+    '@media(max-width: 767px)': {
+      display: 'none',
     },
   },
   goBack: {

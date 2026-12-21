@@ -16,7 +16,7 @@ const useStyles = createUseStyles({
 const VerticalSelector = props => {
   const s = useStyles();
 
-  return <div className={'row mt-4 pe-0 ' + s.row}>
+  return <div className={'row mt-4 pe-0 rer-vselect ' + s.row}>
     <div className='col-12 pe-0 me-0'>
       {
         props.options.map(v => {

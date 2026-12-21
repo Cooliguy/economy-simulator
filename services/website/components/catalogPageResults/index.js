@@ -10,6 +10,9 @@ const useResultStyles = createUseStyles({
   pageTitle: {
     fontSize: '28px',
     fontWeight: 500,
+    '@media(max-width: 767px)': {
+      fontSize: '21px',
+    },
   },
   pageTitleAlt: {
     fontSize: '14px',
@@ -142,10 +145,10 @@ const CatalogPageResults = props => {
   }
 
   return <div className='row' style={store.locked ? { opacity: '0.25' } : undefined}>
-    <div className='col-6'>
+    <div className='col-12 col-sm-6'>
       {getTitle()}
     </div>
-    <div className='col-6'>
+    <div className='col-12 col-sm-6'>
       <div className={s.sortWrapper}>
         <div className={s.sortByLabelWrapper}>
           <span className={s.sortByLabel}>Sort By: </span>

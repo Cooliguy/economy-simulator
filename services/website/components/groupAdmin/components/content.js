@@ -22,7 +22,7 @@ const Content = props => {
   ];
 
   return <div className='row'>
-    <div className='col-2'>
+    <div className='col-12 col-md-2'>
       <VerticalSelector options={options.map(v => {
         return {
           name: v,
@@ -39,7 +39,7 @@ const Content = props => {
       </Link>
     </div>
     {
-      (store.groupId && store.info) ? <div className='col-10'>
+      (store.groupId && store.info) ? <div className='col-12 col-md-10'>
         {
           store.tab === 'Members' ? <Members groupId={store.groupId} /> : null
         }

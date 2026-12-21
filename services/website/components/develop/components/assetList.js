@@ -98,10 +98,10 @@ const AssetEntry = props => {
   ];
 
   return <div className={'row ' + s.row}>
-    <div className='col-2'>
+    <div className='col-3 col-md-2'>
       <img className={s.image} src={thumbs.getAssetThumbnail(imageAssetId)}/>
     </div>
-    <div className='col-9 ps-0'>
+    <div className='col-7 col-md-9 ps-0'>
       <p className='mb-0'>
         <Link href={url}>
           <a>
@@ -116,7 +116,7 @@ const AssetEntry = props => {
             : <AssetListCatalogEntry created={props.created}/>
       }
     </div>
-    <div className='col-1'>
+    <div className='col-2 col-md-1'>
       <GearDropdown boxDropdownRightAmount={0} options={gearOptions.filter(v => !!v)}/>
     </div>
   </div>

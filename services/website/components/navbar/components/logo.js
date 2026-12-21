@@ -78,7 +78,7 @@ const Logo = () => {
   }, []);
   const assets = logoAssets(season);
 
-  return <div className={`${s.col} col-2 col-lg-2`}>
+  return <div className={`${s.col} col-2 col-lg-2 rer-nav-logo`}>
     <div className={s.openSideNavMobile + ' icon-menu'} onClick={() => {
       navStore.setIsSidebarOpen(!navStore.isSidebarOpen);
     }}></div>

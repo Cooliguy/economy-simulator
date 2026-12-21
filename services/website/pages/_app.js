@@ -3,6 +3,8 @@ import '../styles/helpers/textHelpers.css';
 import 'bootstrap/dist/css/bootstrap.min.css';
 // Roblox CSS
 import '../styles/roblox/icons.css';
+// phones and tablets (last, so it wins over the rest)
+import '../styles/mobile.css';
 import Navbar from '../components/navbar';
 import React, {useEffect, useState} from 'react';
 import Head from 'next/head';

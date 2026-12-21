@@ -88,10 +88,10 @@ const Container = props => {
       </div>
     </div>
     <div className='row'>
-      <div className='col-2'>
+      <div className='col-12 col-md-2'>
         <VerticalSelector selected={store.tab} options={options} />
       </div>
-      <div className='col-10'>
+      <div className='col-12 col-md-10'>
         {(selected && store.details) ? selected.el() : null}
       </div>
     </div>

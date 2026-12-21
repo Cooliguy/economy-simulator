@@ -57,7 +57,7 @@ const GlobalAlert = props => {
   }, []);
 
   if (alert === null || !alert.IsVisible) {
-    return <div className={s.fakeAlert}></div>;
+    return <div className={s.fakeAlert + ' rer-no-alert'}></div>; // phones hide this empty space (styles/mobile.css)
   }
 
   return <div className={s.alertBg}>

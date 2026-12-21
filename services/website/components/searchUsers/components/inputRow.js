@@ -33,15 +33,15 @@ const InputRow = props => {
   }
 
   return <div className='row'>
-    <div className='col-2 col-lg-1'>
-      <p className='fw-bold'>Search:</p>
+    <div className='col-12 col-sm-2 col-lg-1'>
+      <p className='fw-bold mb-1 mb-sm-3'>Search:</p>
     </div>
-    <div className='col-8 col-lg-9'>
+    <div className='col-8 col-sm-7 col-lg-9'>
       <input disabled={store.locked} value={query} onChange={(e) => {
         setQuery(e.currentTarget.value);
       }} className={s.input} type='text' placeholder='Username Query' />
     </div>
-    <div className='col-2'>
+    <div className='col-4 col-sm-3 col-lg-2'>
       <ActionButton disabled={store.locked} onClick={onClick} className={btnStyles.buyButton + ' ' + btnStyles.normal + ' ' + s.searchButton} label='Search Users' />
     </div>
   </div>

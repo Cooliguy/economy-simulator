@@ -33,7 +33,8 @@ const useNavBarStyles = createUseStyles({
     maxWidth: '100vw',
     overflow: 'auto',
     '@media(max-width: 991px)': {
-      marginBottom: '98px',
+      // the fixed bar is two short rows on phones and tablets (see styles/mobile.css)
+      marginBottom: '92px',
     }
   },
 });
@@ -48,15 +49,15 @@ const Navbar = () => {
   return <div className={s.wrapper + ' navbar-wrapper-main'}>
     <nav className={`navbar fixed-top navbar-expand-lg ${s.navbar}`} ref={mainNavBarRef}>
       <div className={`${s.navContainer} container`}>
-        <div className={`${s.row} row`}>
-          <div className='col-12 col-lg-8'>
-            <div className={`${s.row} row`}>
+        <div className={`${s.row} row rer-nav-row`}>
+          <div className='col-12 col-lg-8 rer-nav-left'>
+            <div className={`${s.row} row rer-nav-inner`}>
               <Logo></Logo>
               <NavigationLinks></NavigationLinks>
               <Search></Search>
             </div>
           </div>
-          <div className='col-12 col-lg-4'>
+          <div className='col-12 col-lg-4 rer-nav-account'>
             {authStore.isPending ? null : authStore.isAuthenticated ? <LoggedInArea></LoggedInArea> : <LoginArea></LoginArea>}
           </div>
         </div>

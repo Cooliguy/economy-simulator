@@ -33,7 +33,7 @@ const useDropdownStyles = createUseStyles({
 const SettingsDropdown = props => {
   const authStore = AuthenticationStore.useContainer();
   const s = useDropdownStyles();
-  return <div className={s.wrapper}>
+  return <div className={s.wrapper + ' rer-settings-dropdown'}>
     <p className={`${s.text}`}>
       <Link href='/My/Account'><a className='text-dark'>Settings</a></Link>
     </p>
@@ -96,7 +96,7 @@ const LoggedInArea = props => {
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   if (authStore.robux === null || authStore.tix === null) return null;
-  return <div className={`${s.linkContainerCol} `}>
+  return <div className={`${s.linkContainerCol} rer-nav-money`}>
     <div className='row'>
       <div className={`col-12 ${s.linkContainer}`}>
         <p className={s.text} title={authStore.robux.toLocaleString()}>

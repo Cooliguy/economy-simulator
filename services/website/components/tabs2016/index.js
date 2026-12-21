@@ -42,7 +42,7 @@ const Tabs2016 = props => {
   return <div className='row mt-4'>
     <div className='col-12'>
       <div className={cardStyles.card}>
-        <div className={'row ' + s.row}>
+        <div className={'row rer-tabs ' + s.row}>
           {
             props.options.map(v => {
               return <div className='col ps-0 pe-0' key={v}>

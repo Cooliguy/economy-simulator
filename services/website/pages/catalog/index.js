@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import { createUseStyles } from "react-jss";
 import AdBanner from "../../components/ad/adBanner";
 import CatalogFilters from "../../components/catalogFilters";
@@ -24,6 +24,8 @@ const useStyles = createUseStyles({
 
 const CatalogPage = props => {
   const s = useStyles();
+  // phones: the filters and legend fold away under a button, so the items come first
+  const [moreOpen, setMoreOpen] = useState(false);
   return <CatalogPageStore.Provider>
       <div className='container mt-4'>
         <AdBanner/>
@@ -37,12 +39,17 @@ const CatalogPage = props => {
             </div>
           </div>
           <div className='row'>
-            <div className='col-12 col-md-4 col-lg-2'>
+            <div className='col-12 col-md-4 col-lg-2 rer-catalog-side'>
               <div className='divider-right'>
                 <div className='pe-2'>
                   <CatalogPageNavigation/>
-                  <CatalogFilters/>
-                  <CatalogLegend/>
+                  <button type='button' className='btn btn-outline-secondary btn-sm w-100 mt-2 mb-2 d-md-none' onClick={() => setMoreOpen(!moreOpen)}>
+                    {moreOpen ? 'Hide filters' : 'Filters and legend'}
+                  </button>
+                  <div className={'rer-catalog-more' + (moreOpen ? ' open' : '')}>
+                    <CatalogFilters/>
+                    <CatalogLegend/>
+                  </div>
                 </div>
               </div>
             </div>

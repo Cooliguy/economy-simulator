@@ -11,7 +11,7 @@ const CreationsTab = props => {
     return null;
 
   return <div className='row'>
-    <div className='col-2'>
+    <div className='col-12 col-md-2 rer-side-menu'>
       {
         props.groupId ? <div>
           <p className='mb-0 mt-2'>Select Group:</p>
@@ -34,7 +34,7 @@ const CreationsTab = props => {
         }
       })} />
     </div>
-    <div className='col-8 mt-4'>
+    <div className='col-12 col-md-8 mt-4'>
       {selected.element({
         isGroupTab: props.isGroupTab,
         groupId: props.groupId,
