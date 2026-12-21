@@ -136,6 +136,7 @@ Sign-ups need an invite. If a stranger signed up first, they could take over the
 | Game server manager | `127.0.0.1:3189` | Keep it local. The website starts games through it. |
 | Running games | TCP **53640–53649** (local) | One process per game. Players' apps reach them through the website at `wss://(site)/rer/v1/play/(port)`, so these ports stay closed. Set `"Rer": { "GameConnection": "direct" }` in appsettings.json to have apps connect to them straight instead (then open them). |
 | Game app | players' PCs | Installer from the [latest release](https://github.com/Cooliguy/economy-simulator/releases/latest) |
+| Browser player | `/rer-play/play.html?placeId=…` | Phones, tablets (iPhone, iPad, Android) and PCs without the app play here, with touch controls on touch screens. `app.js build` builds it from `services/rer-web-player` into the frontend's public folder. Needs the relay (the default connection), not `"direct"`. |
 
 **How a game runs:**
 
@@ -143,6 +144,8 @@ Sign-ups need an invite. If a stranger signed up first, they could take over the
 2. **Server:** the app asks the website for a server, and the manager starts the game if none is running.
 3. **Connect:** the app joins over a WebSocket. The game server checks the ticket with the website, then loads the place.
 4. **Shut down:** a game with no players closes after 2 minutes.
+
+**Phones and tablets:** on a touch screen the **Play** button opens the browser player instead of the app. Computers get a **Play in your browser** link under the button too. Touch controls: a stick for the left thumb, a **Jump** button, one finger to turn the camera, two fingers to zoom.
 
 **The download link:** the website's **Download the app** link is `Rer:ClientDownloadUrl` in `appsettings.json`. By default it points at the newest installer:
 `https://github.com/Cooliguy/economy-simulator/releases/latest/download/RE-R-Setup.exe`.

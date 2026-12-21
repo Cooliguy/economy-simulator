@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createUseStyles } from "react-jss";
 import { launchGame } from "../../../services/games";
 import AuthenticationStore from "../../../stores/authentication";
@@ -19,6 +19,20 @@ const useStyles = createUseStyles({
   },
 })
 
+/** Where the browser player lives (built from services/rer-web-player). */
+export const browserPlayUrl = placeId => '/rer-play/play.html?placeId=' + encodeURIComponent(placeId);
+
+/**
+ * True on phones and tablets: they play in the browser, since the RE:R app is for computers. iPads ask for the
+ * desktop site and say "Macintosh", but a Mac has no touch screen.
+ */
+const isTouchDevice = () => {
+  if (typeof window === 'undefined') return false;
+  const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+  const iPad = /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1;
+  return coarse || iPad || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+}
+
 /**
  * Play button
  * @param {{placeId: number}} props 
@@ -30,6 +44,8 @@ const PlayButton = props => {
   const s = useStyles();
   const buttonStyles = useButtonStyles();
   const [launched, setLaunched] = useState(null);
+  const [touch, setTouch] = useState(false);
+  useEffect(() => setTouch(isTouchDevice()), []);
   const onClick = e => {
     e && e.preventDefault && e.preventDefault();
     if (!auth.isAuthenticated) {
@@ -37,6 +53,11 @@ const PlayButton = props => {
       return
     }
     setError(null);
+    if (touch) {
+      // phones and tablets: play right here in the browser
+      window.location.href = browserPlayUrl(props.placeId);
+      return;
+    }
     launchGame({
       placeId: props.placeId,
     }).then(result => {
@@ -53,6 +74,10 @@ const PlayButton = props => {
       {launched && <p className='mb-1 mt-1' style={{ fontSize: '12px' }}>
         Opening the RE:R app... Nothing happened? <a href={launched.url}>Click here to open RE:R</a>.
         {' '}Not installed? {launched.downloadUrl ? <a href={launched.downloadUrl}>Download the app</a> : 'Ask a staff member for the app installer'}, then press Play again.
+        {' '}Or <a href={browserPlayUrl(props.placeId)}>play in your browser</a>.
+      </p>}
+      {!launched && !touch && auth.isAuthenticated && <p className='mb-1 mt-1' style={{ fontSize: '12px' }}>
+        No app? <a href={browserPlayUrl(props.placeId)}>Play in your browser</a>.
       </p>}
     </div>
   </div>

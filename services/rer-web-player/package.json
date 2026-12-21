@@ -1,0 +1,17 @@
+{
+  "name": "rer-web-player",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Plays Retro Economy: Redux games in a web browser (phones, tablets and computers without the app). Built into the website's public folder by app.js.",
+  "license": "MIT",
+  "scripts": {
+    "build": "node build.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "esbuild": "^0.28.0",
+    "three": "^0.187.0"
+  }
+}

@@ -109,6 +109,7 @@ const DIR = {
 	api: path.join(ROOT, 'services', 'api'),
 	engine: path.join(ROOT, 'services', 'rer-engine'),
 	gameServer: path.join(ROOT, 'services', 'rer-game-server'),
+	webPlayer: path.join(ROOT, 'services', 'rer-web-player'), // plays games in a browser (phones, tablets)
 	avs: path.join(ROOT, 'services', 'AssetValidationServiceV2'),
 	storage: path.join(ROOT, 'storage'),
 	logs: path.join(ROOT, 'logs'),
@@ -545,7 +546,7 @@ async function npmInstall(dir) {
 async function installAll(launcher) {
 	step('Installing packages (this can take a few minutes)');
 	const dirs = [DIR.api, DIR.frontend, DIR.admin];
-	if (launcher.services.gameServer) dirs.push(DIR.engine, DIR.gameServer);
+	if (launcher.services.gameServer) dirs.push(DIR.engine, DIR.gameServer, DIR.webPlayer);
 	for (const dir of dirs) await npmInstall(dir);
 }
 
@@ -559,6 +560,18 @@ async function buildAll(launcher) {
 	step('Building the website (.NET)');
 	// The upstream code has hundreds of old compiler warnings; only show errors so real problems stand out.
 	await run(which('dotnet') || 'dotnet', ['build', path.join(DIR.website, 'Roblox.Website.csproj'), '-c', 'Release', '-nologo', '-v', 'q', '-clp:ErrorsOnly']);
+
+	if (launcher.services.gameServer) {
+		// before the frontend: it serves the player from its public folder (/rer-play/play.html)
+		step('Building the browser game player (phones and tablets)');
+		try {
+			if (!exists(path.join(DIR.webPlayer, 'node_modules', 'esbuild'))) await npmInstall(DIR.webPlayer);
+			await run(process.execPath, ['build.js'], { cwd: DIR.webPlayer });
+		} catch (e) {
+			// the rest of the site works without it: only playing in a browser is missing
+			warn('The browser game player was not built (' + (e && e.message) + '). Phones and tablets cannot play until it is.');
+		}
+	}
 
 	step('Building the frontend');
 	await run(process.execPath, [path.join('node_modules', 'next', 'dist', 'bin', 'next'), 'build'], { cwd: DIR.frontend, env: { NEXT_TELEMETRY_DISABLED: '1' } });
@@ -1173,7 +1186,7 @@ async function getUpdate({ beforeBuild } = {}) {
 	step(`New code on ${BRANCH}: ${current ? current.slice(0, 7) : 'unknown'} -> ${latest.slice(0, 7)}`);
 	const launcher = loadLauncher();
 	const dirs = [DIR.api, DIR.frontend, DIR.admin];
-	if (launcher.services.gameServer) dirs.push(DIR.engine, DIR.gameServer);
+	if (launcher.services.gameServer) dirs.push(DIR.engine, DIR.gameServer, DIR.webPlayer);
 	const before = packageListHashes(dirs);
 
 	if (git) {

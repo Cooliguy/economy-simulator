@@ -34,6 +34,25 @@ function audio() {
 	return ctx;
 }
 
+/**
+ * Phones and tablets (Safari above all) only let a page start sound while the player is touching the screen, so the
+ * touch controls call this on every touch: it wakes the sound up and plays a moment of silence.
+ */
+export function unlockAudio() {
+	const c = audio();
+	if (!c || unlocked) return;
+	try {
+		const src = c.createBufferSource();
+		src.buffer = c.createBuffer(1, 1, 22050);
+		src.connect(c.destination);
+		src.start(0);
+		unlocked = c.state === 'running';
+	} catch {
+		// try again on the next touch
+	}
+}
+let unlocked = false;
+
 const CRUSH_RATE = 11025; // samples a second the sounds are worked out at
 const CRUSH_LEVELS = 32; // 6 bits: 32 steps each way from silence
 const cache = new Map();

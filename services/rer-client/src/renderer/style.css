@@ -445,3 +445,57 @@ input[type=color] { padding: 0; width: 40px; height: 26px; }
 .studio-light .card { background: #fff; border-color: #d0d0d0; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
 .studio-light .template { background: #fafafa; }
 .studio-light .home-side .site-item:hover { background: rgba(255,255,255,.12); }
+
+/* ---------------------------------------------------------------- phones and tablets */
+.game.touch { touch-action: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+.game.touch .game-canvas { touch-action: none; }
+.touch-layer { position: absolute; inset: 0; z-index: 2; touch-action: none; }
+/* the thumbstick: waits faded in the bottom left, jumps to where the thumb lands */
+.touch-stick {
+	position: absolute; z-index: 3; pointer-events: none; width: 124px; height: 124px; margin: -62px 0 0 -62px;
+	left: calc(env(safe-area-inset-left, 0px) + 96px); top: calc(100% - env(safe-area-inset-bottom, 0px) - 96px);
+	border-radius: 50%; background: rgba(255, 255, 255, .12); border: 3px solid rgba(255, 255, 255, .35);
+	opacity: .55; transition: opacity .15s;
+}
+.touch-stick.active { opacity: 1; transition: none; }
+.touch-knob {
+	position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%;
+	background: rgba(255, 255, 255, .55); border: 2px solid rgba(0, 0, 0, .35); box-shadow: 0 2px 6px rgba(0, 0, 0, .35);
+}
+.touch-jump {
+	position: absolute; z-index: 4; width: 88px; height: 88px; border-radius: 50%; touch-action: none;
+	right: calc(env(safe-area-inset-right, 0px) + 34px); bottom: calc(env(safe-area-inset-bottom, 0px) + 34px);
+	display: flex; align-items: center; justify-content: center;
+	background: rgba(255, 255, 255, .2); border: 3px solid rgba(255, 255, 255, .55);
+	font: bold 16px Arial, Helvetica, sans-serif; color: #fff; text-shadow: 1px 1px 0 #000;
+}
+.touch-jump.active { background: rgba(255, 255, 255, .45); transform: scale(.94); }
+/* keep the HUD clear of notches and rounded corners */
+.game.touch .classic-bar { left: env(safe-area-inset-left, 0px); }
+.game.touch .classic-board { right: calc(env(safe-area-inset-right, 0px) + 8px); }
+.game.touch .classic-health { right: calc(env(safe-area-inset-right, 0px) + 8px); }
+.game.touch .classic-chat { left: calc(env(safe-area-inset-left, 0px) + 8px); }
+.game.touch .classic-bar-btn { padding-top: 9px; padding-bottom: 9px; }
+.game.touch .chat-input { font-size: 16px; } /* 16px or more: Safari doesn't zoom the page when the box is tapped */
+.game.touch .classic-menu-btn { padding: 12px 10px; }
+.game.touch .classic-panel { max-width: calc(100vw - 24px); max-height: calc(100vh - 24px); overflow: auto; }
+/* small screens (a phone on its side is about 390 pixels tall) */
+@media (max-width: 700px), (max-height: 500px) {
+	.game.touch .hud-title, .game.touch .hud-ping { display: none; }
+	.game.touch .classic-chat { width: min(300px, 46vw); }
+	.game.touch .classic-chat .chat-log { max-height: 96px; font-size: 12px; }
+	.game.touch .classic-board { min-width: 130px; max-height: 34vh; }
+	.game.touch .classic-board table { font-size: 11px; }
+	.game.touch .classic-board td, .game.touch .classic-board th { padding: 2px 5px; }
+	.game.touch .classic-health { width: 140px; }
+	.game.touch .hud-banner { font-size: 15px; top: 12%; }
+	.game.touch .touch-jump { width: 74px; height: 74px; right: calc(env(safe-area-inset-right, 0px) + 22px); bottom: calc(env(safe-area-inset-bottom, 0px) + 22px); }
+	.game.touch .touch-stick { left: calc(env(safe-area-inset-left, 0px) + 80px); top: calc(100% - env(safe-area-inset-bottom, 0px) - 80px); }
+}
+/* a phone held upright: the chat sits under the bar, the player list gets narrower */
+@media (orientation: portrait) and (max-width: 700px) {
+	.game.touch .classic-chat { width: calc(100vw - 16px); top: 44px; }
+	.game.touch .classic-chat .chat-log { max-height: 72px; }
+	.game.touch .classic-board { top: auto; bottom: calc(env(safe-area-inset-bottom, 0px) + 150px); }
+	.game.touch .hud-board ~ .classic-health { top: calc(env(safe-area-inset-top, 0px) + 8px); right: 8px; }
+}

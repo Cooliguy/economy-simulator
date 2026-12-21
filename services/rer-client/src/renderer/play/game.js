@@ -5,6 +5,7 @@ import { createWorld, makeRenderer, fitToCanvas, meshOpacity, studsEnabled, setS
 import { sounds, soundEnabled, setSoundEnabled } from '../common/sounds.js';
 import { pictureLoader, accessoryLoader } from '../common/pictures.js';
 import { Character } from '../common/character.js';
+import { TouchControls, isTouchDevice } from './touch.js';
 import { el } from '../ui.js';
 import placeLib from 'rer-engine/src/place.js';
 import physics from 'rer-engine/src/physics.js';
@@ -18,7 +19,8 @@ export class GameView {
 	/**
 	 * @param {HTMLElement} container
 	 * @param {{ address, ticket, title, site?: string, onExit(reason), local: boolean }} opts  site: the website
-	 *   the game came from (for face and clothing pictures)
+	 *   the game came from (for face and clothing pictures); touch: show touch controls (default: on phones and tablets);
+	 *   browser: running in a web browser rather than the app
 	 */
 	constructor(container, opts) {
 		this.opts = opts;
@@ -37,6 +39,7 @@ export class GameView {
 		this.ping = 0;
 		this.loadPicture = pictureLoader(opts.site);
 		this.loadAccessory = accessoryLoader(opts.site);
+		this.touch = opts.touch ?? isTouchDevice();
 		try {
 			this.buildDom();
 		} catch (e) {
@@ -49,7 +52,7 @@ export class GameView {
 	// ------------------------------------------------------------------ DOM
 
 	buildDom() {
-		const root = (this.root = el('div', { class: 'game classic' }));
+		const root = (this.root = el('div', { class: 'game classic' + (this.touch ? ' touch' : '') }));
 		this.canvas = el('canvas', { class: 'game-canvas', tabindex: '0' });
 		this.loading = el('div', { class: 'overlay classic-loading' },
 			el('div', { class: 'classic-loading-box' },
@@ -61,13 +64,18 @@ export class GameView {
 		this.topLeft = el('div', { class: 'hud hud-top-left classic-bar' },
 			barButton('Menu', () => this.toggleMenu()),
 			barButton('Help', () => this.showPanel('help')),
-			barButton('Fullscreen', () => this.toggleFullscreen()),
+			...(document.fullscreenEnabled || document.webkitFullscreenEnabled ? [barButton('Fullscreen', () => this.toggleFullscreen())] : []),
 			(this.titleEl = el('span', { class: 'hud-title' }, this.opts.title || '')),
 			(this.pingEl = el('span', { class: 'hud-ping' }, '')),
 		);
 		this.board = el('div', { class: 'hud hud-board classic-board' });
 		this.chatLog = el('div', { class: 'chat-log' });
-		this.chatInput = el('input', { class: 'chat-input', maxlength: '200', placeholder: 'Click here or press "/" to chat' });
+		this.chatInput = el('input', {
+			class: 'chat-input',
+			maxlength: '200',
+			enterkeyhint: 'send',
+			placeholder: this.touch ? 'Tap here to chat' : 'Click here or press "/" to chat',
+		});
 		this.chat = el('div', { class: 'hud hud-chat classic-chat' }, this.chatLog, this.chatInput);
 		this.banner = el('div', { class: 'hud hud-banner classic-banner hidden' });
 		this.healthFill = el('div', { class: 'health-fill' });
@@ -114,7 +122,14 @@ export class GameView {
 			help: el('div', { class: 'classic-panel wide' },
 				el('h2', {}, 'Controls'),
 				el('table', { class: 'classic-keys' },
-					...[
+					...(this.touch ? [
+						['Left thumb', 'Walk (the stick appears where you touch)'],
+						['Jump button', 'Jump'],
+						['Drag with one finger', 'Turn the camera'],
+						['Pinch with two fingers', 'Zoom (all the way in: first person)'],
+						['Chat box', 'Chat'],
+						['Menu', 'Game Menu'],
+					] : [
 						['W A S D / arrows', 'Walk'],
 						['Space', 'Jump'],
 						['Right mouse + drag', 'Turn the camera'],
@@ -123,18 +138,38 @@ export class GameView {
 						['/', 'Chat'],
 						['Esc', 'Game Menu'],
 						['F9', 'Script output'],
-					].map(([k, v]) => el('tr', {}, el('td', { class: 'key' }, k), el('td', {}, v)))),
+					]).map(([k, v]) => el('tr', {}, el('td', { class: 'key' }, k), el('td', {}, v)))),
 				menuButton('Back', () => (this.menuOpenedForHelp ? this.toggleMenu() : this.showPanel('main')), 'primary'),
 			),
 		};
 		this.menu = el('div', { class: 'overlay classic-menu hidden' }, ...Object.values(this.panels));
-		root.append(this.canvas, this.topLeft, this.board, this.chat, this.banner, this.health, this.consoleEl, this.menu, this.loading);
+		root.append(this.canvas);
+		if (this.touch) {
+			this.touchControls = new TouchControls(root, {
+				enabled: () => this.menu.classList.contains('hidden'),
+				onTurn: (dx, dy) => {
+					this.camYaw -= dx * 0.008;
+					this.camYawTarget = undefined;
+					this.camPitch = Math.max(-1.3, Math.min(1.45, this.camPitch + dy * 0.006));
+				},
+				onZoom: (factor) => {
+					this.camDist = Math.max(0.5, Math.min(80, this.camDist * factor));
+				},
+			});
+			// tapping the game (not the chat box) puts the phone keyboard away
+			this.touchControls.layer.addEventListener('pointerdown', () => {
+				if (document.activeElement === this.chatInput) this.chatInput.blur();
+			});
+		}
+		root.append(this.topLeft, this.board, this.chat, this.banner, this.health, this.consoleEl, this.menu, this.loading);
 		this.container.append(root);
-		this.shadows = true;
+		// phones and tablets: shadows off at first (they cost a lot there); Settings can turn them on
+		this.shadows = !this.touch;
 		this.renderSettings();
 
 		this.renderer = makeRenderer(this.canvas);
 		this.world = createWorld(this.renderer);
+		this.applyShadows();
 		this.camera = new THREE.PerspectiveCamera(70, 1, 0.1, 5000);
 		this.raycaster = new THREE.Raycaster();
 
@@ -170,7 +205,10 @@ export class GameView {
 			if (e.code === 'Space') e.preventDefault();
 		};
 		this.onKeyUp = (e) => this.keys.delete(e.code);
-		this.onBlur = () => this.keys.clear();
+		this.onBlur = () => {
+			this.keys.clear();
+			if (this.touchControls) this.touchControls.release();
+		};
 		window.addEventListener('keydown', this.onKeyDown);
 		window.addEventListener('keyup', this.onKeyUp);
 		window.addEventListener('blur', this.onBlur);
@@ -209,6 +247,7 @@ export class GameView {
 		this.menuOpenedForHelp = false;
 		if (open) this.showPanel('main');
 		this.keys.clear();
+		if (this.touchControls) this.touchControls.release();
 	}
 
 	/** Open the menu on one of its pages (main, reset, leave, settings, help). */
@@ -232,8 +271,19 @@ export class GameView {
 	}
 
 	toggleFullscreen() {
-		if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-		else document.documentElement.requestFullscreen().catch(() => {});
+		// Safari on iPads only has the webkit names
+		const d = document;
+		const root = d.documentElement;
+		const call = (fn, target) => {
+			try {
+				const p = fn && fn.call(target);
+				if (p && p.catch) p.catch(() => {});
+			} catch {
+				// not allowed here
+			}
+		};
+		if (d.fullscreenElement || d.webkitFullscreenElement) call(d.exitFullscreen || d.webkitExitFullscreen, d);
+		else call(root.requestFullscreen || root.webkitRequestFullscreen, root);
 	}
 
 	addChat(name, text, cls = '') {
@@ -427,7 +477,9 @@ export class GameView {
 		this.character = new Character({ name: meInfo.name, appearance: meInfo.appearance, showName: false, loadPicture: this.loadPicture, loadAccessory: this.loadAccessory });
 		this.world.scene.add(this.character.root);
 		this.loading.classList.add('hidden');
-		if (m.you.isCreator) this.addChat(null, 'You made this place: press F9 to see script output.', 'system');
+		if (m.you.isCreator) {
+			this.addChat(null, this.touch ? 'You made this place: script errors will show up on screen.' : 'You made this place: press F9 to see script output.', 'system');
+		}
 		this.renderBoard();
 		this.renderHealth();
 		this.canvas.focus();
@@ -482,11 +534,15 @@ export class GameView {
 			if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) fwd -= 1;
 			if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) right += 1;
 			if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) right -= 1;
+			if (this.touchControls) {
+				fwd -= this.touchControls.move[1];
+				right += this.touchControls.move[0];
+			}
 		}
 		const sy = Math.sin(this.camYaw);
 		const cy = Math.cos(this.camYaw);
 		const move = [-sy * fwd + cy * right, -cy * fwd - sy * right];
-		const jump = !typing && !dead && this.keys.has('Space');
+		const jump = !typing && !dead && (this.keys.has('Space') || (this.touchControls && this.touchControls.jump));
 
 		// fixed-step physics
 		const settings = { ...this.settings, walkSpeed: this.walkSpeed, jumpPower: this.jumpPower };
@@ -497,7 +553,7 @@ export class GameView {
 			if (wasGrounded && jump && !this.local.grounded && this.local.velocity[1] > 0) sounds.jump();
 			this.accum -= STEP;
 		}
-		const moving = Math.hypot(move[0], move[1]) > 0.01;
+		const moving = Math.hypot(move[0], move[1]) > 0.05;
 		if (moving) this.yaw = Math.atan2(-move[0], -move[1]);
 		this.yaw = this.yaw || 0;
 		let state = 'idle';
