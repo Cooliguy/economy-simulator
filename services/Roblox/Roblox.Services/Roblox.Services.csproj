@@ -20,6 +20,11 @@
     </ItemGroup>
 
     <ItemGroup>
+      <!-- RerItems was removed, but servers updated by an older app.js still have the folder. Never compile it. -->
+      <Compile Remove="RerItems\**" />
+    </ItemGroup>
+
+    <ItemGroup>
       <!-- The character model (from services/rer-client/assets/models/r6_rigged.fbx), shared with the game app. -->
       <EmbeddedResource Include="..\..\rer-client\src\renderer\common\character-mesh.json" LogicalName="character-mesh.json" />
       <!-- The starter faces and their names and prices (RerFaces/faces.json). -->

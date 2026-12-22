@@ -1169,12 +1169,51 @@ function currentCommit() {
 	}
 }
 
-/** Download one commit of the code and unpack it over this folder. Files that are not in the code are kept. */
+/**
+ * Delete the files the installed version had and the new one (unpacked in newDir) no longer has. Left behind, they
+ * can break the build: .NET compiles every .cs file it finds. Only files that came with the installed version and
+ * were not changed since are deleted; everything else in this folder is left alone.
+ */
+async function removeDroppedFiles(newDir) {
+	const installed = currentCommit();
+	if (!installed) return;
+	const archive = path.join(ROOT, '.rer-update.tar.gz');
+	const oldDir = path.join(ROOT, '.rer-update', 'old');
+	try {
+		fs.mkdirSync(oldDir, { recursive: true });
+		await download(`https://codeload.github.com/${REPO}/tar.gz/${installed}`, archive);
+		await run('tar', ['-xzf', archive, '--strip-components=1', '-C', oldDir]);
+		let removed = 0;
+		const walk = (rel) => {
+			for (const entry of fs.readdirSync(path.join(oldDir, rel), { withFileTypes: true })) {
+				const name = path.join(rel, entry.name);
+				if (entry.isDirectory()) { walk(name); continue; }
+				const here = path.join(ROOT, name);
+				if (!entry.isFile() || exists(path.join(newDir, name)) || !exists(here) || !fs.lstatSync(here).isFile()) continue;
+				if (!fs.readFileSync(here).equals(fs.readFileSync(path.join(oldDir, name)))) {
+					warn(`${name} is no longer part of the code, but it was changed here, so it was kept`);
+					continue;
+				}
+				fs.rmSync(here);
+				removed++;
+				// and its folder, once that is empty
+				for (let dir = path.dirname(here); dir !== ROOT && !fs.readdirSync(dir).length; dir = path.dirname(dir)) fs.rmdirSync(dir);
+			}
+		};
+		walk('');
+		if (removed) ok(`Removed ${removed} old code file${removed > 1 ? 's' : ''} the new version no longer has`);
+	} catch (e) {
+		warn(`Old code files were not cleaned up (${e.message || e})`);
+	}
+}
+
+/** Download one commit of the code and unpack it over this folder. Files that never were in the code are kept. */
 async function downloadCommit(sha) {
 	if (!which('tar')) throw new UserError('"tar" is needed to unpack the code.');
 	const archive = path.join(ROOT, '.rer-update.tar.gz');
-	const unpacked = path.join(ROOT, '.rer-update');
-	fs.rmSync(unpacked, { recursive: true, force: true });
+	const work = path.join(ROOT, '.rer-update');
+	const unpacked = path.join(work, 'new');
+	fs.rmSync(work, { recursive: true, force: true });
 	fs.mkdirSync(unpacked, { recursive: true });
 	try {
 		await download(`https://codeload.github.com/${REPO}/tar.gz/${sha}`, archive);
@@ -1182,9 +1221,10 @@ async function downloadCommit(sha) {
 		if (!exists(path.join(unpacked, 'services', 'Roblox'))) throw new UserError('The downloaded code looks incomplete');
 		// only now, with the whole download unpacked, replace the files
 		fs.cpSync(unpacked, ROOT, { recursive: true, force: true });
+		await removeDroppedFiles(unpacked);
 		fs.writeFileSync(VERSION_FILE, sha + '\n');
 	} finally {
-		fs.rmSync(unpacked, { recursive: true, force: true });
+		fs.rmSync(work, { recursive: true, force: true });
 		fs.rmSync(archive, { force: true });
 	}
 }

@@ -251,12 +251,13 @@ Earlier work in this project:
 
 ## 7. Known problems and open items (start here)
 
-1. **The live site runs an old frontend build.**
-   - **What happened:** the code updated, but a build was stopped partway, probably by running out of memory or by a restart. The old `app.js` had already noted the new version as installed, so it reported "already up to date". The result: `/rer-play/` exists, but the game page still has the old Play button, and the .NET site is old too (its CSP lacks the `wss://` entry).
-   - **What's done:** `a35a9ef` fixes the updater.
-   - **What the friend must do:** run `node app.js update` **twice** (once to get the fix, once to rebuild), then restart.
+1. **The live site ran an old build because updates failed to compile. Check that it recovered.**
+   - **Cause (confirmed on the server and reproduced):** the updater copied new files over the old ones but never removed files deleted from the repo. The leftover `services/Roblox/Roblox.Services/RerItems/StarterItems.cs` broke the .NET build (`CS0117 ... IsModelItem`). The old `app.js` had already noted the version as installed, so it then said "already up to date".
+   - **What's done:** `Roblox.Services.csproj` ignores `RerItems/`, `app.js` removes files a new version dropped (only unedited files that came from the repo), and `.rer-built` makes it retry unfinished builds.
+   - **What the friend must do:** run `node app.js update`, then restart.
    - **Check afterwards** that the live game page chunk contains `rer-play`.
-   - **If the build keeps dying:** find out why (most likely memory during `next build` or `dotnet build`). Options: a lower `NODE_OPTIONS=--max-old-space-size`, building one thing at a time, or keeping the last good build until a new one fully finishes. Right now `next build` replaces `.next` in place, so a failure part way can leave a broken build.
+   - **Lesson:** a clean checkout building fine doesn't prove a server updated in place builds. When you delete or rename files, also test an update from the previous version.
+   - `next build` still replaces `.next` in place, so a failure part way can leave a broken frontend build.
 2. **The site can go down during an update build.** Updates build while the site is running. On Windows the services even get stopped. A safer design would build into a separate folder and switch over only when the build succeeds.
 3. **CI only covers** the engine, game server and desktop app. There's nothing for the website (Next build), .NET build, admin build, `app.js`, or the browser player. Add jobs for these, at least build checks, so a broken push can't reach the live server. Pushes go live automatically.
 4. **There are no automated tests** for the browser player, the touch controls, the phone layout, or the launch/join flow from start to finish. Playwright scripts for these were run by hand only. They could become a CI job or a script under `services/rer-web-player/test/`.
