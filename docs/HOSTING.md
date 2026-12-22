@@ -145,7 +145,11 @@ Sign-ups need an invite. If a stranger signed up first, they could take over the
 3. **Connect:** the app joins over a WebSocket. The game server checks the ticket with the website, then loads the place.
 4. **Shut down:** a game with no players closes after 2 minutes.
 
-**Phones and tablets:** on a touch screen the **Play** button opens the browser player instead of the app. Computers get a **Play in your browser** link under the button too. Touch controls: a stick for the left thumb, a **Jump** button, one finger to turn the camera, two fingers to zoom.
+**Phones and tablets:** on a touch screen the **Play** button opens the browser player instead of the app. Computers get a blue **Play in browser** button under it too. Touch controls: a stick for the left thumb, a **Jump** button, one finger to turn the camera, two fingers to zoom.
+
+**Antivirus blocks the app:** the installer isn't code signed, so Windows and some antivirus programs warn about it or block it. Players don't need it: **Play in browser** is the same game with nothing to install. Don't ask players to turn their antivirus off. The lasting fix is a code signing certificate for the installer, and reporting the false alarm to the antivirus maker.
+
+**The game is slow:** the bar at the top of the game shows the ping and the frames per second. A low fps is the player's device: the game lowers its own graphics when it stays slow, and Menu > Settings can turn shadows and studs off. A high ping is the connection or the server.
 
 **The download link:** the website's **Download the app** link is `Rer:ClientDownloadUrl` in `appsettings.json`. By default it points at the newest installer:
 `https://github.com/Cooliguy/economy-simulator/releases/latest/download/RE-R-Setup.exe`.

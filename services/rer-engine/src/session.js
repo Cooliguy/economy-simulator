@@ -125,7 +125,8 @@ class Session {
 			for (const p of this.game.playersById.values()) {
 				players.push([p.id, r2(p.position[0]), r2(p.position[1]), r2(p.position[2]), r2(p.yaw), p.health > 0 ? p.state : 'dead', p.health]);
 			}
-			this.broadcast({ t: S.SNAPSHOT, players });
+			// at: the server's clock in ms, so players can tell even ticks from uneven internet
+			this.broadcast({ t: S.SNAPSHOT, at: Math.round(performance.now()), players });
 		}
 	}
 

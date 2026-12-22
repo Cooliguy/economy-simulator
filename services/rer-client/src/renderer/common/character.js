@@ -5,6 +5,8 @@
 // pictures they wear (585 x 559 clothing template; faces go on the front of the head).
 import * as THREE from 'three';
 import MODEL from './character-mesh.json';
+import physics from 'rer-engine/src/physics.js';
+import ragdollLib from 'rer-engine/src/ragdoll.js';
 
 /** Seconds between limb poses: about 10 poses a second. */
 const POSE_STEP = 0.1;
@@ -629,53 +631,71 @@ export class Character {
 		}
 	}
 
-	/** The classic death: the body falls apart into its pieces, which tumble to the ground. */
-	breakApart() {
+	/**
+	 * The classic death: the body falls apart, and from then on no animation moves it. Every piece is a real physics
+	 * object that keeps the speed and pose the player died with, tumbles, and lands on whatever is there.
+	 * physicsWorld: { collision, gravity, velocity }; without it the pieces land on a flat floor at the feet.
+	 */
+	breakApart({ collision, gravity = 60, velocity = [0, 0, 0] } = {}) {
 		if (this.pieces) return;
-		const kick = () => (Math.random() - 0.5) * 10;
+		this.root.updateMatrixWorld(true);
+		if (!collision) {
+			const p = this.root.getWorldPosition(new THREE.Vector3());
+			collision = new physics.CollisionWorld([{ id: 0, position: [p.x, p.y - 1, p.z], size: [200, 2, 200], rotation: [0, 0, 0] }]);
+		}
+		const middle = this.torso.getWorldPosition(new THREE.Vector3());
+		const kick = (n) => (Math.random() - 0.5) * n;
 		this.pieces = [this.head, this.torso, this.leftArm, this.rightArm, this.leftLeg, this.rightLeg].map((pivot) => {
-			const home = { position: pivot.position.clone(), rotation: pivot.rotation.clone() };
-			// spin each piece around its own middle: move the mesh so the pivot sits at its centre
+			const home = { position: pivot.position.clone(), quaternion: pivot.quaternion.clone() };
+			// turn each piece around its own middle: move the mesh so the pivot sits at its centre
 			const mesh = pivot.children[0];
 			mesh.geometry.computeBoundingBox();
 			const box = mesh.geometry.boundingBox;
 			const centre = box.getCenter(new THREE.Vector3());
-			const half = box.getSize(new THREE.Vector3()).multiplyScalar(0.5);
-			pivot.rotation.set(0, 0, 0);
-			pivot.position.add(centre);
+			const position = pivot.localToWorld(centre.clone());
 			mesh.position.sub(centre);
+			const out = position.clone().sub(middle);
 			return {
 				pivot,
 				home,
 				centre,
-				velocity: new THREE.Vector3(kick(), 4 + Math.random() * 8, kick()),
-				spin: new THREE.Vector3(kick(), kick(), kick()).multiplyScalar(0.6),
-				size: Math.min(half.x, half.y, half.z),
+				half: box.getSize(new THREE.Vector3()).multiplyScalar(0.5).toArray(),
+				position: position.toArray(),
+				quaternion: pivot.getWorldQuaternion(new THREE.Quaternion()).toArray(),
+				velocity: [velocity[0] + out.x * 3 + kick(6), velocity[1] + 4 + Math.random() * 8, velocity[2] + out.z * 3 + kick(6)],
+				spin: [kick(10), kick(6), kick(10)],
 			};
 		});
-		// accessories ride along with the head
-		this.accessoryGroups = this.body.children.filter((c) => c.userData.accessory).map((g) => ({
-			g, position: g.position.clone(), quaternion: g.quaternion.clone(), scale: g.scale.clone(),
-		}));
-		for (const a of this.accessoryGroups) this.head.attach(a.g);
+		this.ragdoll = new ragdollLib.Ragdoll(collision, this.pieces);
+		this.ragdollGravity = gravity;
+		this.placePieces();
+		// accessories ride along with the piece they sit on: hats with the head, backpacks with the torso
+		const box = new THREE.Box3();
+		this.accessoryGroups = this.body.children.filter((c) => c.userData.accessory).map((g) => {
+			const at = box.setFromObject(g).getCenter(new THREE.Vector3());
+			let nearest = null;
+			let best = Infinity;
+			for (const p of this.pieces) {
+				const d = box.setFromObject(p.pivot.children[0]).distanceToPoint(at);
+				if (d < best) {
+					best = d;
+					nearest = p.pivot;
+				}
+			}
+			return { g, nearest, position: g.position.clone(), quaternion: g.quaternion.clone(), scale: g.scale.clone() };
+		});
+		for (const a of this.accessoryGroups) a.nearest.attach(a.g);
 	}
 
-	stepPieces(dt) {
-		for (const p of this.pieces) {
-			p.velocity.y -= 60 * dt;
-			p.pivot.position.addScaledVector(p.velocity, dt);
-			p.pivot.rotation.x += p.spin.x * dt;
-			p.pivot.rotation.y += p.spin.y * dt;
-			p.pivot.rotation.z += p.spin.z * dt;
-			if (p.pivot.position.y < p.size) {
-				// land on the ground the character stood on, bounce a little, slide to a stop
-				p.pivot.position.y = p.size;
-				p.velocity.y = Math.abs(p.velocity.y) * 0.25;
-				p.velocity.x *= 0.6;
-				p.velocity.z *= 0.6;
-				p.spin.multiplyScalar(0.5);
-			}
-		}
+	/** Show the pieces where the physics has them (world space), wherever the character itself is meanwhile. */
+	placePieces() {
+		this.root.updateMatrixWorld();
+		const turn = this.body.getWorldQuaternion(new THREE.Quaternion()).invert();
+		this.pieces.forEach((p, i) => {
+			const b = this.ragdoll.pieces[i];
+			this.body.worldToLocal(p.pivot.position.fromArray(b.position));
+			p.pivot.quaternion.fromArray(b.quaternion).premultiply(turn);
+		});
 	}
 
 	reassemble() {
@@ -689,20 +709,22 @@ export class Character {
 		for (const p of this.pieces) {
 			p.pivot.children[0].position.add(p.centre);
 			p.pivot.position.copy(p.home.position);
-			p.pivot.rotation.copy(p.home.rotation);
+			p.pivot.quaternion.copy(p.home.quaternion);
 		}
 		this.pieces = null;
+		this.ragdoll = null;
 		this.accessoryGroups = null;
 	}
 
-	/** Animate one frame. state: idle | walk | jump | fall | dead */
-	animate(state, dt) {
+	/** Animate one frame. state: idle | walk | jump | fall | dead; physicsWorld: see breakApart */
+	animate(state, dt, physicsWorld) {
 		this.state = state;
 		this.updateBubbles(dt);
 		if (state === 'dead') {
 			this.deadFor += dt;
-			this.breakApart();
-			this.stepPieces(dt);
+			this.breakApart(physicsWorld);
+			this.ragdoll.step(dt, this.ragdollGravity);
+			this.placePieces();
 			if (this.tag) this.tag.visible = false;
 			if (this.health) this.health.visible = false;
 			return;

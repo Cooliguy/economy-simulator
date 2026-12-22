@@ -357,6 +357,203 @@ export function updatePartMesh(mesh, part) {
 	applyTransform(mesh, part);
 }
 
+// ------------------------------------------------------------------ batches
+// Play mode draws all solid parts of one kind (shape + material) in one go instead of one by one: a place with
+// hundreds of parts then costs a phone or tablet a handful of draw calls instead of more than a thousand.
+// Each part keeps its own position, size, colour and texture repeat.
+
+/** Metal without reflections is drawn darker, like the full material looks. */
+const SIMPLE_TINT = { metal: '#999999' };
+
+/** The material for a whole batch: white, coloured per part, with the texture repeat taken from each part. */
+function batchMaterial(source, material, simple) {
+	const glow = !!(SURFACE[material] || SURFACE.plastic).glow;
+	let mat = source;
+	if (simple) {
+		mat = new THREE.MeshLambertMaterial({ color: SIMPLE_TINT[material] || '#ffffff', map: source.map });
+		mat.emissive.copy(source.emissive);
+		mat.emissiveIntensity = source.emissiveIntensity;
+		if (source.bumpMap) source.bumpMap.dispose();
+		source.dispose();
+	}
+	mat.onBeforeCompile = (shader) => {
+		shader.vertexShader = shader.vertexShader
+			.replace('#include <common>', '#include <common>\nattribute vec2 partRepeat;')
+			.replace('#include <uv_vertex>', `#include <uv_vertex>
+				#ifdef USE_MAP
+					vMapUv *= partRepeat;
+				#endif
+				#ifdef USE_BUMPMAP
+					vBumpMapUv *= partRepeat;
+				#endif`);
+		// neon glows in the part's own colour
+		if (glow) shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= vColor.rgb;');
+	};
+	mat.customProgramCacheKey = () => 'rer-parts' + (glow ? '-glow' : '');
+	return mat;
+}
+
+const hasStuds = (part) => (part.shape || 'block') === 'block' && (part.material || 'plastic') === 'plastic' && studsEnabled();
+
+/** How often the part's texture repeats across it. */
+function textureRepeat(part) {
+	if (hasStuds(part)) return [part.size[0], part.size[2]];
+	const { tile } = SURFACE[part.material] || SURFACE.plastic;
+	if (!tile) return [1, 1];
+	return [Math.max(1, Math.max(part.size[0], part.size[2]) / tile), Math.max(1, Math.max(part.size[1], part.size[2]) / tile)];
+}
+
+const placer = new THREE.Object3D();
+const tint = new THREE.Color();
+
+class Batch {
+	constructor(group, part, simple) {
+		this.group = group;
+		this.list = []; // the records drawn, by instance number
+		const made = makeMaterial({ ...part, color: '#ffffff', transparency: 0, size: [1, 1, 1] });
+		const done = new Map();
+		const convert = (m) => {
+			if (!done.has(m)) done.set(m, batchMaterial(m, part.material || 'plastic', simple));
+			return done.get(m);
+		};
+		this.material = Array.isArray(made) ? made.map(convert) : convert(made);
+		this.shape = part.shape;
+		this.grow(16);
+	}
+
+	grow(size) {
+		const old = this.mesh;
+		const geometry = geometryFor(this.shape).clone();
+		this.repeat = new THREE.InstancedBufferAttribute(new Float32Array(size * 2), 2);
+		geometry.setAttribute('partRepeat', this.repeat);
+		const mesh = (this.mesh = new THREE.InstancedMesh(geometry, this.material, size));
+		mesh.setColorAt(0, tint.set('#ffffff'));
+		mesh.castShadow = true;
+		mesh.receiveShadow = true;
+		mesh.frustumCulled = false; // its parts are all over the place
+		mesh.count = this.list.length;
+		this.size = size;
+		this.list.forEach((rec, i) => this.write(rec, i));
+		this.group.add(mesh);
+		if (old) this.drop(old);
+	}
+
+	drop(mesh) {
+		this.group.remove(mesh);
+		mesh.geometry.dispose();
+		mesh.dispose();
+	}
+
+	write(rec, i) {
+		rec.index = i;
+		applyTransform(placer, rec.part);
+		placer.updateMatrix();
+		this.mesh.setMatrixAt(i, placer.matrix);
+		this.mesh.setColorAt(i, tint.set(rec.part.color));
+		this.repeat.setXY(i, ...textureRepeat(rec.part));
+		this.mesh.instanceMatrix.needsUpdate = true;
+		this.mesh.instanceColor.needsUpdate = true;
+		this.repeat.needsUpdate = true;
+	}
+
+	add(rec) {
+		if (this.list.length === this.size) this.grow(this.size * 2);
+		this.list.push(rec);
+		this.mesh.count = this.list.length;
+		this.write(rec, this.list.length - 1);
+	}
+
+	remove(rec) {
+		const last = this.list.pop();
+		if (last !== rec) {
+			this.list[rec.index] = last;
+			this.write(last, rec.index);
+		}
+		this.mesh.count = this.list.length;
+	}
+
+	dispose() {
+		this.drop(this.mesh);
+		disposeMaterial(this.material);
+	}
+}
+
+/** The parts of a place in play mode. Solid parts go into batches; see-through ones are drawn one by one. */
+class PartBatches {
+	constructor(group, simple) {
+		this.group = group;
+		this.simple = simple;
+		this.records = new Map(); // id -> { part, opacity, batch | mesh | neither (invisible) }
+		this.batches = new Map();
+		this.probe = new THREE.Mesh(unitBox, new THREE.MeshBasicMaterial());
+		this.probe.matrixAutoUpdate = false;
+		this.sphere = new THREE.Sphere();
+	}
+
+	upsert(part) {
+		const opacity = Math.min((SURFACE[part.material] || SURFACE.plastic).opacity ?? 1, 1 - part.transparency);
+		const key = opacity >= 1 ? [part.shape || 'block', part.material || 'plastic', hasStuds(part)].join('|') : opacity > 0 ? 'mesh' : 'none';
+		let rec = this.records.get(part.id);
+		if (rec && rec.key !== key) {
+			this.remove(part.id);
+			rec = null;
+		}
+		if (rec) {
+			Object.assign(rec, { part, opacity });
+			if (rec.batch) rec.batch.write(rec, rec.index);
+			else if (rec.mesh) updatePartMesh(rec.mesh, part);
+			return;
+		}
+		rec = { part, opacity, key };
+		this.records.set(part.id, rec);
+		if (key === 'none') return;
+		if (key === 'mesh') {
+			rec.mesh = makePartMesh(part);
+			this.group.add(rec.mesh);
+			return;
+		}
+		if (!this.batches.has(key)) this.batches.set(key, new Batch(this.group, part, this.simple));
+		rec.batch = this.batches.get(key);
+		rec.batch.add(rec);
+	}
+
+	remove(id) {
+		const rec = this.records.get(id);
+		if (!rec) return;
+		this.records.delete(id);
+		if (rec.batch) rec.batch.remove(rec);
+		else if (rec.mesh) {
+			this.group.remove(rec.mesh);
+			disposePartMesh(rec.mesh);
+		}
+	}
+
+	clear() {
+		for (const id of [...this.records.keys()]) this.remove(id);
+		for (const b of this.batches.values()) b.dispose();
+		this.batches.clear();
+	}
+
+	/** Distance to the nearest part (more solid than see-through) the ray hits, or null. */
+	castRay(raycaster) {
+		let nearest = null;
+		const hits = [];
+		for (const { part, opacity } of this.records.values()) {
+			if (opacity <= 0.5) continue;
+			this.sphere.center.set(part.position[0], part.position[1], part.position[2]);
+			this.sphere.radius = Math.hypot(part.size[0], part.size[1], part.size[2]) / 2;
+			if (!raycaster.ray.intersectsSphere(this.sphere)) continue;
+			this.probe.geometry = geometryFor(part.shape);
+			applyTransform(this.probe, part);
+			this.probe.updateMatrix();
+			this.probe.matrixWorld.copy(this.probe.matrix);
+			this.probe.raycast(raycaster, hits);
+		}
+		for (const h of hits) if (nearest === null || h.distance < nearest) nearest = h.distance;
+		return nearest;
+	}
+}
+
 function disposeMaterial(m) {
 	if (Array.isArray(m)) {
 		for (const one of new Set(m)) disposeMaterial(one);
@@ -439,8 +636,10 @@ function skyTexture(skyColor) {
 /**
  * A scene with sky, fog and sun. Returns { scene, sun, applySettings(settings), parts: Map(id -> mesh),
  * setParts(list), upsertPart(part), removePart(id) }.
+ * batched: draw parts in batches (play mode; the builder needs a mesh per part). Then there is castRay(raycaster)
+ * instead of parts to pick from. simple: cheaper materials, for phones and tablets.
  */
-export function createWorld(renderer) {
+export function createWorld(renderer, { batched = false, simple = false } = {}) {
 	const scene = new THREE.Scene();
 	// soft and clean: plenty of sky light so shadows stay light, a warm sun, blurred shadow edges
 	const hemi = new THREE.HemisphereLight(0xffffff, 0x9a9a8c, 1.3);
@@ -468,6 +667,7 @@ export function createWorld(renderer) {
 	const parts = new Map();
 	const group = new THREE.Group();
 	scene.add(group);
+	const batches = batched ? new PartBatches(group, simple) : null;
 
 	const world = {
 		scene,
@@ -492,6 +692,7 @@ export function createWorld(renderer) {
 			sun.target.position.copy(center);
 		},
 		setParts(list) {
+			if (batches) batches.clear();
 			for (const mesh of parts.values()) {
 				group.remove(mesh);
 				disposePartMesh(mesh);
@@ -500,6 +701,7 @@ export function createWorld(renderer) {
 			for (const p of list) world.upsertPart(p);
 		},
 		upsertPart(p) {
+			if (batches) return batches.upsert(p);
 			const mesh = parts.get(p.id);
 			if (mesh) updatePartMesh(mesh, p);
 			else {
@@ -508,7 +710,9 @@ export function createWorld(renderer) {
 				group.add(m);
 			}
 		},
+		castRay: (raycaster) => batches.castRay(raycaster),
 		removePart(id) {
+			if (batches) return batches.remove(id);
 			const mesh = parts.get(id);
 			if (!mesh) return;
 			group.remove(mesh);

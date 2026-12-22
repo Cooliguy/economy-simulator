@@ -266,7 +266,9 @@ Earlier work in this project:
 7. **Open question for the owner:** the start page still says "Relive 2016." Should it change? The owner earlier dropped the "2016" label everywhere else. Ask before changing it.
 8. **`app.js` is one 1500-line file.** It works and the friend relies on it. Refactor only with care, keep the same commands and environment variables, and test setup, start, update and build again afterwards.
 9. **Phone layout:** about 14 main pages were checked on an iPhone 13 and none scroll sideways. Pages not checked yet: Trade, Forum, Messages, Groups, admin pages and settings.
-10. **Performance on phones:** shadows are off on touch devices. Still worth doing: a lower pixel ratio on weak devices, fewer draw calls (merge parts), and an FPS check on a real device.
+10. **Performance:** play mode draws solid parts in batches (`PartBatches` in `common/world.js`; the Studio still uses one mesh per part) and lowers its own quality on slow devices (`play/quality.js`). The top bar shows ping and fps. Not measured on a real iPad yet: ask the owner for the fps number.
+11. **Deaths** use real rigid-body physics (`rer-engine/src/ragdoll.js`), on each player's own screen only.
+12. **The Windows installer isn't code signed**, so antivirus programs block it for some players. "Play in browser" avoids it. A real fix needs a signing certificate, which is the owner's decision.
 
 ### Ideas for higher quality (ask the owner before anything big)
 - **Pre-push check:** a script that runs every test plus the .NET, Next, admin and web player builds, so a push never breaks the live site.

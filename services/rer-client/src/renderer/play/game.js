@@ -1,10 +1,11 @@
 // Play mode: connects to a game server (or the builder's local test server), runs the local character with the
 // shared engine physics, draws everyone, and shows chat, the player list, health and messages.
 import * as THREE from 'three';
-import { createWorld, makeRenderer, fitToCanvas, meshOpacity, studsEnabled, setStudsEnabled } from '../common/world.js';
+import { createWorld, makeRenderer, fitToCanvas, studsEnabled, setStudsEnabled } from '../common/world.js';
 import { sounds, soundEnabled, setSoundEnabled } from '../common/sounds.js';
 import { pictureLoader, accessoryLoader } from '../common/pictures.js';
 import { Character } from '../common/character.js';
+import { AutoQuality } from './quality.js';
 import { TouchControls, isTouchDevice } from './touch.js';
 import { el } from '../ui.js';
 import placeLib from 'rer-engine/src/place.js';
@@ -13,7 +14,8 @@ import protocol from 'rer-engine/src/protocol.js';
 
 const { S, C, PROTOCOL_VERSION } = protocol;
 const STEP = 1 / 60;
-const INTERP_DELAY = 0.12; // seconds behind the newest snapshot for other players
+const INTERP_DELAY = 0.1; // seconds behind the newest snapshot for other players, plus how uneven they arrive
+const MAX_INTERP_DELAY = 0.4;
 
 export class GameView {
 	/**
@@ -116,7 +118,7 @@ export class GameView {
 					if (this.partsById) this.world.setParts([...this.partsById.values()]);
 					this.renderSettings();
 				})),
-				(this.shadowButton = menuButton('', () => { this.shadows = !this.shadows; this.applyShadows(); this.renderSettings(); })),
+				(this.shadowButton = menuButton('', () => { this.shadows = !this.shadows; this.shadowsChosen = true; this.applyShadows(); this.renderSettings(); })),
 				menuButton('Back', () => this.showPanel('main'), 'primary'),
 			),
 			help: el('div', { class: 'classic-panel wide' },
@@ -168,8 +170,14 @@ export class GameView {
 		this.renderSettings();
 
 		this.renderer = makeRenderer(this.canvas);
-		this.world = createWorld(this.renderer);
+		this.world = createWorld(this.renderer, { batched: true, simple: this.touch });
 		this.applyShadows();
+		// slow device: fewer pixels, then no shadows (unless the player picked them)
+		this.quality = new AutoQuality(this.renderer, {
+			touch: this.touch,
+			shadows: () => this.shadows && !this.shadowsChosen,
+			setShadows: (on) => { this.shadows = on; this.applyShadows(); this.renderSettings(); },
+		});
 		this.camera = new THREE.PerspectiveCamera(70, 1, 0.1, 5000);
 		this.raycaster = new THREE.Raycaster();
 
@@ -400,6 +408,7 @@ export class GameView {
 			case S.TELEPORT:
 				if (this.local) {
 					this.local.position = m.p.slice();
+					this.drawFrom = null; // jump there, don't glide
 					this.local.velocity = [0, 0, 0];
 					this.local.grounded = false;
 				}
@@ -432,7 +441,7 @@ export class GameView {
 			}
 			case S.PONG:
 				this.ping = Math.round(performance.now() - m.n);
-				this.pingEl.textContent = `${this.ping} ms`;
+				this.pingEl.textContent = `${this.ping} ms, ${this.quality.fps || '-'} fps`;
 				return;
 			case S.KICK:
 				this.kickReason = m.reason;
@@ -493,7 +502,18 @@ export class GameView {
 	}
 
 	onSnapshot(m) {
-		const now = performance.now() / 1000;
+		const arrived = performance.now() / 1000;
+		// Place each snapshot by the server's clock, so other players move evenly even when the internet delivers
+		// snapshots in bursts. The offset follows the fastest deliveries (and slowly the clocks' drift).
+		let now = arrived;
+		if (typeof m.at === 'number') {
+			const offset = arrived - m.at / 1000;
+			if (this.clockOffset === undefined || offset < this.clockOffset || offset > this.clockOffset + 2) this.clockOffset = offset;
+			else this.clockOffset += 0.0005;
+			now = m.at / 1000 + this.clockOffset;
+			const late = arrived - now;
+			this.jitter = Math.max(late, (this.jitter || 0) * 0.99);
+		}
 		for (const [id, x, y, z, yaw, state, health] of m.players) {
 			const p = this.players.get(id);
 			if (p) p.health = health;
@@ -508,6 +528,7 @@ export class GameView {
 
 	frame() {
 		const now = performance.now();
+		this.quality.frame(now - this.last);
 		const dt = Math.min(0.1, (now - this.last) / 1000);
 		this.last = now;
 		fitToCanvas(this.renderer, this.camera);
@@ -545,10 +566,12 @@ export class GameView {
 		const jump = !typing && !dead && (this.keys.has('Space') || (this.touchControls && this.touchControls.jump));
 
 		// fixed-step physics
+		if (!dead) this.speed = this.local.velocity.slice(); // what the body parts fly off with
 		const settings = { ...this.settings, walkSpeed: this.walkSpeed, jumpPower: this.jumpPower };
 		this.accum += dt;
 		while (this.accum >= STEP) {
 			const wasGrounded = this.local.grounded;
+			this.drawFrom = this.local.position.slice();
 			physics.stepCharacter(this.collision, this.local, { move, jump }, settings, STEP);
 			if (wasGrounded && jump && !this.local.grounded && this.local.velocity[1] > 0) sounds.jump();
 			this.accum -= STEP;
@@ -568,15 +591,17 @@ export class GameView {
 			this.send({ t: C.INPUT, p: [round(p[0]), round(p[1]), round(p[2])], r: round(this.yaw), s: state, seq: ++this.seq });
 		}
 
-		// draw me
-		const p = this.local.position;
+		// draw me: between the last two physics steps, so movement is smooth at any screen speed
+		const p = this.local.position.map((v, k) => (this.drawFrom ? this.drawFrom[k] + (v - this.drawFrom[k]) * (this.accum / STEP) : v));
 		this.character.root.position.set(p[0], p[1], p[2]);
 		this.character.root.rotation.y = lerpAngle(this.character.root.rotation.y, this.yaw, Math.min(1, dt * 15));
 		if (!this.character.onStep) this.character.onStep = () => sounds.step(1);
-		this.character.animate(state, dt);
+		this.character.animate(state, dt, { collision: this.collision, gravity: this.settings.gravity, velocity: this.speed });
 
 		// draw others, a little in the past so movement is smooth
-		const renderT = now / 1000 - INTERP_DELAY;
+		const wantedDelay = Math.min(MAX_INTERP_DELAY, INTERP_DELAY + (this.jitter || 0));
+		this.interpDelay = this.interpDelay === undefined ? wantedDelay : this.interpDelay + (wantedDelay - this.interpDelay) * Math.min(1, dt);
+		const renderT = now / 1000 - this.interpDelay;
 		for (const r of this.remotes.values()) {
 			const s = r.samples;
 			if (!s.length) continue;
@@ -597,7 +622,8 @@ export class GameView {
 			if (!r.character.onStep) r.character.onStep = () => sounds.step(near() * 0.7);
 			if (b.state === 'jump' && r.character.state !== 'jump' && r.character.state !== 'fall') sounds.jump(near() * 0.8);
 			if (b.state === 'dead' && r.character.state !== 'dead') sounds.die();
-			r.character.animate(b.state, dt);
+			if (b.state !== 'dead' && b.t > a.t) r.speed = [(b.x - a.x) / (b.t - a.t), (b.y - a.y) / (b.t - a.t), (b.z - a.z) / (b.t - a.t)];
+			r.character.animate(b.state, dt, { collision: this.collision, gravity: this.settings.gravity, velocity: r.speed });
 			const info = this.players.get(r.id);
 			if (info && info.maxHealth) r.character.setHealth(info.health / info.maxHealth);
 		}
@@ -609,12 +635,12 @@ export class GameView {
 		if (dist > 1) {
 			this.raycaster.set(focus, dir);
 			this.raycaster.far = dist;
-			const hits = this.raycaster.intersectObjects(this.world.group.children, false).filter((h) => meshOpacity(h.object) > 0.5);
-			if (hits.length) dist = Math.max(0.5, hits[0].distance - 0.4);
+			const wall = this.world.castRay(this.raycaster);
+			if (wall !== null) dist = Math.max(0.5, wall - 0.4);
 		}
 		this.camera.position.copy(focus).addScaledVector(dir, dist);
 		this.camera.lookAt(focus);
-		this.character.setVisible(this.camDist > 1.5);
+		this.character.setVisible(this.camDist > 1.5 || dead);
 		if (this.camDist <= 1.5 && moving) this.yaw = this.camYaw;
 		this.world.followSun(focus);
 		this.renderer.render(this.world.scene, this.camera);
