@@ -1,0 +1,27 @@
+[
+ {
+  "file": "lava-obby",
+  "name": "Lava Obby",
+  "description": "Jump across 10 stages over a sea of lava. Checkpoints save your stage; reach the gold pad to win!"
+ },
+ {
+  "file": "falling-floor",
+  "name": "Falling Floor",
+  "description": "Two floors of tiles that crumble under your feet. Keep moving and be the last one standing!"
+ },
+ {
+  "file": "disaster-island",
+  "name": "Disaster Island",
+  "description": "Meteors, floods and acid rain hit a little island. Hide, climb and survive to earn points!"
+ },
+ {
+  "file": "coin-rush",
+  "name": "Coin Rush",
+  "description": "Run, jump and climb around the park to grab coins. Your coins are saved, so come back for more!"
+ },
+ {
+  "file": "retro-town",
+  "name": "Retro Town",
+  "description": "A little town to hang out in: shops, a park with a fountain and rooftops to explore. Try the launch pads!"
+ }
+]

@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Http.Extensions;
 using Microsoft.Net.Http.Headers;
 using Roblox.Libraries.EasyJwt;
 using Roblox.Libraries.Password;
+using Roblox.Libraries.Security;
 using Roblox.Logging;
 using Roblox.Models.Sessions;
 using Roblox.Services.App.FeatureFlags;
@@ -45,12 +46,30 @@ public class ApplicationGuardMiddleware
         "/gs/shutdown",
         "/gs/players/report",
         "/gs/a",
+        "/gs/v2/place",
+        "/gs/v2/validate-join",
+        "/gs/v2/filter",
+        "/gs/v2/flag",
+        "/gs/v2/store/get",
+        "/gs/v2/store/set",
+        "/gs/v2/store/increment",
+        "/rer/v1/join",
         // other
         "/game/validate-machine",
         "/game/validateticket.ashx",
         "/game/get-join-script-debug",
         "/api/moderation/filtertext"
     };
+
+    /// <summary>
+    /// Endpoints the game client and RCC call without a website session (asset delivery, character appearance,
+    /// ban/staff lookups, game join and DataStore persistence). These endpoints do their own authorization
+    /// (join tickets, RCC access key) so they must stay reachable even when the site is locked down.
+    /// Matched against the lower-cased path with any trailing slash removed.
+    /// </summary>
+    private static readonly Regex RobloxPlayerDataRegex = new(
+        "^/(asset|asset/bodycolors\\.ashx|asset/characterfetch\\.ashx|game/join\\.ashx|users/getbanstatus\\.ashx|users/liststaff\\.ashx|persistence/(increment|getsortedvalues|getv2|set))$",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     public static void Configure(string authorizationString)
     {
@@ -73,7 +92,7 @@ public class ApplicationGuardMiddleware
     {
         if (ctx.Request.Headers.ContainsKey(AuthorizationHeaderName))
         {
-            return ctx.Request.Headers[AuthorizationHeaderName].ToArray()[0] == authorization;
+            return SecretComparer.SafeEquals(ctx.Request.Headers[AuthorizationHeaderName].ToString(), authorization);
         }
 
         if (ctx.Request.Cookies.ContainsKey(AuthorizationCookieName))

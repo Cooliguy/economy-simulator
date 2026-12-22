@@ -40,6 +40,69 @@
                     <p>If you attempt to create accounts to bypass a ban, we may ban your new accounts at any time.</p>
                 }
             </div>
+
+            @* RE:R ban appeals *@
+            @if (!Model.ban.canUnlock)
+            {
+                <div class="card card-body mt-3">
+                    <h4>Appeal this ban</h4>
+                    <p>
+                        If you think this ban was a mistake, tell us what happened. A staff member will read your appeal and reply here.
+                        Be honest and polite. Appeals containing slurs or insults are rejected.
+                    </p>
+                    @if (Model.appealSubmitted)
+                    {
+                        <div class="alert alert-success">Your appeal was sent. You will see the staff reply on this page.</div>
+                    }
+                    @if (Model.appealError != null)
+                    {
+                        <div class="alert alert-danger">@Model.appealError</div>
+                    }
+                    @if (Model.appealBlockedReason == null)
+                    {
+                        <form method="POST" asp-page-handler="Appeal">
+                            <label for="appealMessage" class="form-label">Your appeal (@Roblox.Services.ModerationService.AppealMinLength to @Roblox.Services.ModerationService.AppealMaxLength characters)</label>
+                            <textarea id="appealMessage" name="appealMessage" class="form-control mb-2" rows="6"
+                                      minlength="@Roblox.Services.ModerationService.AppealMinLength"
+                                      maxlength="@Roblox.Services.ModerationService.AppealMaxLength" required>@Model.appealMessage</textarea>
+                            <input type="submit" value="Submit Appeal" class="btn btn-primary"/>
+                            @Html.AntiForgeryToken()
+                        </form>
+                    }
+                    else if (!Model.appealSubmitted)
+                    {
+                        <p class="fst-italic mb-0">@Model.appealBlockedReason</p>
+                    }
+                </div>
+            }
+
+            @if (Model.appeals.Count > 0)
+            {
+                <div class="card card-body mt-3">
+                    <h4>Your appeals</h4>
+                    @foreach (var appeal in Model.appeals)
+                    {
+                        <div class="border rounded p-2 mb-2">
+                            <p class="mb-1">
+                                <strong>
+                                    @(appeal.status switch
+                                    {
+                                        Roblox.Dto.Moderation.BanAppealStatus.Pending => "Waiting for review",
+                                        Roblox.Dto.Moderation.BanAppealStatus.Accepted => "Accepted",
+                                        _ => "Denied",
+                                    })
+                                </strong>
+                                <span class="text-muted"> - sent @appeal.createdAt.ToString("f") (UTC)</span>
+                            </p>
+                            <p class="mb-1" style="white-space: pre-wrap">@appeal.message</p>
+                            @if (appeal.staffResponse != null)
+                            {
+                                <div class="alert alert-secondary mb-0 mt-2" style="white-space: pre-wrap"><strong>Staff reply:</strong> @appeal.staffResponse</div>
+                            }
+                        </div>
+                    }
+                </div>
+            }
         </div>
     </div>
 </div>

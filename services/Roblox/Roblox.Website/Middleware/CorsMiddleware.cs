@@ -16,6 +16,10 @@ public class RobloxPlayerCorsMiddleware
 #if DEBUG
         connectSrc += " ws://localhost:*";
 #endif
+        // the browser game player connects to games through this site (wss://site/rer/v1/play/...); 'self' covers that
+        // in current browsers, older Safari needs it spelled out
+        if (Uri.TryCreate(Roblox.Configuration.BaseUrl, UriKind.Absolute, out var site))
+            connectSrc += " wss://" + site.Authority + " ws://" + site.Authority;
 
         // Images
         var imgSrc = "'self' data:";

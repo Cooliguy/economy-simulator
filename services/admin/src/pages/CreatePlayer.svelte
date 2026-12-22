@@ -13,7 +13,7 @@
 </script>
 
 <svelte:head>
-	<title>Give Robux</title>
+	<title>Give Rebux</title>
 </svelte:head>
 
 <Main>

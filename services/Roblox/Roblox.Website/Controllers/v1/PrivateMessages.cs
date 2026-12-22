@@ -76,8 +76,19 @@ public class PrivateMessagesControllerV1 : ControllerBase
         
         try
         {
+            await services.moderation.EnsureAllowed(request.subject, "The subject", userSession.userId);
+            await services.moderation.EnsureAllowed(request.body, "Your message", userSession.userId);
             await services.privateMessages.CreateMessage(request.recipientid, userSession.userId, request.subject,
                 request.body, request.replyMessageId, request.includePreviousMessage);
+        }
+        catch (Roblox.Services.Exceptions.TextFilteredException e)
+        {
+            return new
+            {
+                success = false,
+                shortMessage = "Filtered",
+                message = e.errorMessage,
+            };
         }
         catch (ArgumentException e)
         {

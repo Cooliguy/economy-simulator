@@ -66,7 +66,7 @@
                             <th>Status</th>
                             <th>Created</th>
                             <th>Other Player</th>
-                            <th>Robux</th>
+                            <th>Rebux</th>
                             <th>Player's Items</th>
                             <th>Other Player's Items</th>
                         </tr>

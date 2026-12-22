@@ -6,20 +6,21 @@
 	let errorMessage: string | undefined;
 	import * as rank from "../stores/rank";
 	rank.promise.then(() => {
-		if (!rank.is("admin")) {
-			errorMessage = "You must have the administrator permission to do this.";
+		if (!rank.hasPermission("CreateAssetVersion")) {
+			errorMessage = "You need the CreateAssetVersion permission to do this.";
 		}
 	});
 </script>
 
 <svelte:head>
-	<title>Create Asset Version</title>
+	<title>Update Item Model</title>
 </svelte:head>
 
 <Main>
 	<div class="row">
 		<div class="col-12">
-			<h1>Create Asset Version</h1>
+			<h1>Update Item Model</h1>
+			<p class="text-muted">Upload a new 3D model (.glb) for an accessory you made. Owners keep the item; they see the new model from now on.</p>
 			{#if errorMessage}
 				<p class="err">{errorMessage}</p>
 			{/if}
@@ -29,8 +30,9 @@
 			<input type="text" class="form-control" id="assetid" {disabled} />
 		</div>
 		<div class="col-12 mt-4 mb-4">
-			<label for="rbxm">.RBXM File</label>
-			<input type="file" class="form-control" id="rbxm" />
+			<label for="rbxm">New 3D model (.glb)</label>
+			<input type="file" class="form-control" id="rbxm" accept=".glb,model/gltf-binary" />
+			<p class="text-muted mt-2 mb-0">Built around the <a href="/rer/v1/accessory-template.glb" download>accessory template</a>, like on Create Item.</p>
 		</div>
 
 		<div class="col-12 mt-4">
@@ -44,7 +46,12 @@
 					}
 					let bodyFormData = new FormData();
 					bodyFormData.append("assetId", document.getElementById("assetid").value);
-					bodyFormData.append("rbxm", document.getElementById("rbxm").files[0]);
+					const file = document.getElementById("rbxm").files[0];
+					if (!file) {
+						errorMessage = "Choose the new 3D model (.glb) first.";
+						return;
+					}
+					bodyFormData.append("rbxm", file);
 					disabled = true;
 					request
 						.post("/asset/version/create", bodyFormData)
@@ -57,7 +64,7 @@
 						.finally(() => {
 							disabled = false;
 						});
-				}}>Create Asset</button
+				}}>Upload Model</button
 			>
 		</div>
 	</div>

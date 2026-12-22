@@ -19,12 +19,12 @@
 <svelte:head>
 	<meta charset="utf-8" />
 	<meta name="viewport" content="width=device-width, initial-scale=1" />
-	<title>{title || 'Admin'}</title>
+	<title>{title ? title + ' - RE:R Admin' : 'RE:R Admin'}</title>
 </svelte:head>
 
 <header class="navbar navbar-dark sticky-top bg-dark flex-md-nowrap p-0 shadow">
 	<a class="navbar-brand col-md-3 col-lg-2 me-0 px-3" href="/admin">
-		Management
+		RE:R Admin
 	</a>
 	<button
 		class="navbar-toggler position-absolute d-md-none collapsed"
@@ -35,7 +35,7 @@
 	</button>
 	<ul class="navbar-nav px-3 d-none d-md-block">
 		<li class="nav-item text-nowrap">
-			<a class="nav-link" href="/">Back to ROBLOX</a>
+			<a class="nav-link" href="/">Back to Retro Economy: Redux</a>
 		</li>
 	</ul>
 </header>

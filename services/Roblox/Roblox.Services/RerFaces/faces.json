@@ -1,0 +1,318 @@
+[
+ {
+  "name": "Happy",
+  "file": "happy",
+  "description": "A simple, happy smile.",
+  "priceTickets": 10
+ },
+ {
+  "name": "Annoyed",
+  "file": "annoyed",
+  "description": "Not in the mood.",
+  "priceTickets": 15
+ },
+ {
+  "name": "Silly",
+  "file": "silly",
+  "description": "Tongue out, no thoughts.",
+  "priceTickets": 20
+ },
+ {
+  "name": "Star Eyes",
+  "file": "star-eyes",
+  "description": "Seeing stars, in a good way.",
+  "price": 40
+ },
+ {
+  "name": "Smirk",
+  "file": "smirk",
+  "description": "Knows something you do not.",
+  "priceTickets": 20
+ },
+ {
+  "name": "Shades",
+  "file": "shades",
+  "description": "Too cool to take them off, even indoors.",
+  "price": 50
+ },
+ {
+  "name": "Tired",
+  "file": "tired",
+  "description": "Needs a nap. Or three.",
+  "priceTickets": 20
+ },
+ {
+  "name": "Kitty Smile",
+  "file": "kitty-smile",
+  "description": "Happy eyes and a little cat mouth.",
+  "priceTickets": 25
+ },
+ {
+  "name": "Cheeky",
+  "file": "cheeky",
+  "description": "A wink and a tongue.",
+  "priceTickets": 25
+ },
+ {
+  "name": "Teary",
+  "file": "teary",
+  "description": "Holding it together. Mostly.",
+  "priceTickets": 20
+ },
+ {
+  "name": "Rage",
+  "file": "rage",
+  "description": "Teeth out, brows down.",
+  "price": 20
+ },
+ {
+  "name": "Sad",
+  "file": "sad",
+  "description": "Today did not go well.",
+  "priceTickets": 10
+ },
+ {
+  "name": "Oh",
+  "file": "oh",
+  "description": "Oh! I did not see you there.",
+  "priceTickets": 10
+ },
+ {
+  "name": "Sinister Smile",
+  "file": "sinister-smile",
+  "description": "Up to no good.",
+  "price": 40
+ },
+ {
+  "name": "Terrified",
+  "file": "terrified",
+  "description": "Something is behind you.",
+  "price": 15
+ },
+ {
+  "name": "Pixel Grin",
+  "file": "pixel-grin",
+  "description": "A grin straight out of an old game.",
+  "price": 30
+ },
+ {
+  "name": "Deadpan",
+  "file": "deadpan",
+  "description": "No comment.",
+  "priceTickets": 10
+ },
+ {
+  "name": "Sly",
+  "file": "sly",
+  "description": "One brow up, plans ready.",
+  "priceTickets": 20
+ },
+ {
+  "name": "Cat Face",
+  "file": "cat-face",
+  "description": "Meow.",
+  "price": 35
+ },
+ {
+  "name": "Big Smile",
+  "file": "big-smile",
+  "description": "A big, open, happy smile.",
+  "priceTickets": 15
+ },
+ {
+  "name": "Dreamy Tongue",
+  "file": "dreamy-tongue",
+  "description": "Half asleep with a pink tongue out.",
+  "price": 90
+ },
+ {
+  "name": "Glitched",
+  "file": "glitched",
+  "description": "Something went wrong with this face. Limited stock!",
+  "price": 300,
+  "maxCopies": 100
+ },
+ {
+  "name": "Fuming",
+  "file": "fuming",
+  "description": "So angry it shows. Red anger mark included.",
+  "price": 80
+ },
+ {
+  "name": "Laughing",
+  "file": "laughing",
+  "description": "Laughing too hard to open the eyes.",
+  "priceTickets": 20
+ },
+ {
+  "name": "Confused",
+  "file": "confused",
+  "description": "Wait, what?",
+  "priceTickets": 15
+ },
+ {
+  "name": "Plain",
+  "file": "plain",
+  "description": "Just a face.",
+  "priceTickets": 5
+ },
+ {
+  "name": "Uneasy",
+  "file": "uneasy",
+  "description": "Nervous and a little queasy.",
+  "priceTickets": 15
+ },
+ {
+  "name": "Squint Grin",
+  "file": "squint-grin",
+  "description": "All teeth, eyes shut tight.",
+  "priceTickets": 25
+ },
+ {
+  "name": "Scheming",
+  "file": "scheming",
+  "description": "Has a plan. You will not like it.",
+  "price": 15
+ },
+ {
+  "name": "Menace",
+  "file": "menace",
+  "description": "The grin of trouble.",
+  "price": 75
+ },
+ {
+  "name": "Pixel Face",
+  "file": "pixel-face",
+  "description": "Low resolution, high style.",
+  "price": 30
+ },
+ {
+  "name": "Unimpressed",
+  "file": "unimpressed",
+  "description": "Seen better.",
+  "priceTickets": 15
+ },
+ {
+  "name": "Dizzy",
+  "file": "dizzy",
+  "description": "Spun around one too many times.",
+  "price": 25
+ },
+ {
+  "name": "Drooling Beast",
+  "file": "drooling-beast",
+  "description": "Hungry. Very hungry.",
+  "price": 100
+ },
+ {
+  "name": "Fancy",
+  "file": "fancy",
+  "description": "Lashes, smile, attitude.",
+  "price": 60
+ },
+ {
+  "name": "Beaming",
+  "file": "beaming",
+  "description": "Grinning from ear to ear.",
+  "priceTickets": 25
+ },
+ {
+  "name": "Happy Eyes",
+  "file": "happy-eyes",
+  "description": "Smiling with the eyes too.",
+  "priceTickets": 15
+ },
+ {
+  "name": "Wink",
+  "file": "wink",
+  "description": "Just between us.",
+  "priceTickets": 15
+ },
+ {
+  "name": "Worried",
+  "file": "worried",
+  "description": "This might not work out.",
+  "priceTickets": 15
+ },
+ {
+  "name": "Shout",
+  "file": "shout",
+  "description": "HEY! OVER HERE!",
+  "price": 15
+ },
+ {
+  "name": "Mischief",
+  "file": "mischief",
+  "description": "Trouble is coming.",
+  "price": 20
+ },
+ {
+  "name": "Unsure",
+  "file": "unsure",
+  "description": "Hmm. Maybe?",
+  "priceTickets": 10
+ },
+ {
+  "name": "Angry",
+  "file": "angry",
+  "description": "Do not talk to this face before breakfast.",
+  "priceTickets": 15
+ },
+ {
+  "name": "Toothy Grin",
+  "file": "toothy-grin",
+  "description": "A wide grin, all teeth.",
+  "priceTickets": 20
+ },
+ {
+  "name": "Shy Blush",
+  "file": "shy-blush",
+  "description": "Cute, shy and a bit pink. Limited stock!",
+  "price": 200,
+  "maxCopies": 150
+ },
+ {
+  "name": "Content",
+  "file": "content",
+  "description": "All is well.",
+  "priceTickets": 15
+ },
+ {
+  "name": "Shocked",
+  "file": "shocked",
+  "description": "Did that really just happen?",
+  "priceTickets": 15
+ },
+ {
+  "name": "Red-Eyed Rage",
+  "file": "red-eyed-rage",
+  "description": "Glowing red eyes of fury. Limited stock!",
+  "price": 350,
+  "maxCopies": 100
+ },
+ {
+  "name": "Crying",
+  "file": "crying",
+  "description": "Big blue tears.",
+  "price": 90
+ },
+ {
+  "name": "Aghast",
+  "file": "aghast",
+  "description": "Mouth open, words gone.",
+  "priceTickets": 15
+ },
+ {
+  "name": "Joy Blush",
+  "file": "joy-blush",
+  "description": "So happy the cheeks turned pink. Limited stock!",
+  "price": 250,
+  "maxCopies": 150
+ },
+ {
+  "name": "Sparkle Wink",
+  "file": "sparkle-wink",
+  "description": "A wink that sparkles.",
+  "price": 60
+ }
+]

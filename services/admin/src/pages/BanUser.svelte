@@ -40,7 +40,7 @@
 		},
 		{
 			name: 'USDer',
-			text: 'Your account has been moderated for buying, selling, or trading Robux or virtual Roblox items outside of the Roblox website.',
+			text: 'Your account has been moderated for buying, selling, or trading Rebux, Tix or virtual items outside of the Retro Economy: Redux website.',
 		},
 		{
 			name: 'Pois Lims',

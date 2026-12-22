@@ -20,7 +20,8 @@ public class RobloxPageModel : PageModel
     }
 
     public bool isAuthenticated => userSession != null;
-    protected string rawIpAddress => Roblox.Website.Controllers.ControllerBase.GetRequesterIpRaw(HttpContext);
+    // Private on purpose: pages only ever get the hashed IP (privacy policy - raw IPs are never stored or shown).
+    private string rawIpAddress => Roblox.Website.Controllers.ControllerBase.GetRequesterIpRaw(HttpContext);
     protected string hashedIp => Roblox.Website.Controllers.ControllerBase.GetIP(rawIpAddress);
 
     protected string GetIpHashWithSalt(string salt)

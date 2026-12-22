@@ -50,7 +50,7 @@ public class MigrateItem
     }
     
     public static async Task<MigrateItem> MigrateItemFromRoblox(string robloxUrl, bool isForSale = false,
-        int? price = null, IEnumerable<Models.Assets.Type>? allowedTypes = null, ProductDataResponse? defaultResponse = null, bool doRender = true, bool autoApprove = false)
+        int? priceTix = null, IEnumerable<Models.Assets.Type>? allowedTypes = null, ProductDataResponse? defaultResponse = null, bool doRender = true, bool autoApprove = false)
     {
         using var assets = ServiceProvider.GetOrCreate<AssetsService>();
         var robloxApi = new RobloxApi();
@@ -172,7 +172,8 @@ public class MigrateItem
             await assets.InsertOrUpdateAssetVersionMetadataImage(assetResult.assetVersionId, (int)content.Length, img.width, img.height, img.imageFormat, await assets.GenerateImageHash(content));
         }
 
-        await assets.SetItemPrice(assetResult.assetId, price, null);
+        // RE:R: copied items are sold for Tix. Robux prices are reserved for the owner's rare/event items.
+        await assets.SetItemPrice(assetResult.assetId, null, priceTix);
         await assets.UpdateAssetMarketInfo(assetResult.assetId, isForSale, false, false, null, null);
 
         return new(assetResult.assetId, assetResult.assetVersionId);

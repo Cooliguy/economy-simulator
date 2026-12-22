@@ -54,6 +54,8 @@ public class TwitterApi
 
     public async Task<TwitterUserObject> GetUserByScreenName(string screenName)
     {
+        if (string.IsNullOrWhiteSpace(authorization))
+            throw new Exception("Twitter verification is not configured (appsettings Twitter:Bearer)");
         var encodedName = System.Web.HttpUtility.UrlEncode(screenName);
         var request = new HttpRequestMessage(HttpMethod.Get,
             "https://api.twitter.com/2/users/by?usernames="+encodedName+"&user.fields=created_at,public_metrics,description&tweet.fields=author_id,created_at");

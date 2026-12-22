@@ -9,3 +9,22 @@
 services/old-*
 
 services/2016-roblox
+
+# host launcher (app.js) - local choices, data and logs
+app.config.json
+/storage/
+/logs/
+services/admin/public/build/
+services/website/public/rer-play/
+services/AssetValidationServiceV2/avs
+services/AssetValidationServiceV2/avs.exe
+dump.rdb
+
+# app.js updates
+.rer-version
+.rer-update/
+.rer-update.tar.gz
+.rer-code.tar.gz
+.rer-node-compat.cjs
+.rer-last-step
+.rer-built

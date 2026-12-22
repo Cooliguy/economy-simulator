@@ -20,6 +20,7 @@ using Roblox.Services.App.FeatureFlags;
 using Roblox.Services.DbModels;
 using Roblox.Services.Exceptions;
 using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.Processing;
 using AssetId = Roblox.Dto.Assets.AssetId;
 using MultiGetEntry = Roblox.Dto.Assets.MultiGetEntry;
 using Type = Roblox.Models.Assets.Type;
@@ -70,6 +71,13 @@ public class AssetsService : ServiceBase, IService
         {
             Metrics.SecurityMetrics.ReportBadCharacterFoundInAssetContentName(key, "/", "GetAssetContent");
             throw new ArgumentException("GetAssetContent error 1");
+        }
+        // Defence in depth against path traversal: content keys are plain file names (hash[.ext]).
+        if (string.IsNullOrEmpty(key) || key.Contains('\\') || key.Contains("..", StringComparison.Ordinal) ||
+            key.Any(char.IsControl))
+        {
+            Metrics.SecurityMetrics.ReportBadCharacterFoundInAssetContentName(key, "path", "GetAssetContent");
+            throw new ArgumentException("GetAssetContent error 2");
         }
         
         var fullPath = Configuration.AssetDirectory + key;
@@ -219,6 +227,23 @@ public class AssetsService : ServiceBase, IService
     public async Task<bool> ValidateAssetFile(Stream file, Models.Assets.Type assetType)
     {
         Writer.Info(LogGroup.AssetValidation, "validating asset. type = {0}", assetType);
+        if (assetType == Type.Place)
+        {
+            // Places are RE:R place files (JSON); the engine cannot run anything else.
+            var problem = RerPlace.Check(await RerPlace.ReadAll(file));
+            if (problem != null) Writer.Info(LogGroup.AssetValidation, "place rejected: {0}", problem);
+            return problem == null;
+        }
+        if (RerAccessory.IsAccessory(assetType))
+        {
+            // Accessories are RE:R 3D models (.glb). CheckAccessoryFile gives the reason when one is refused.
+            return await CheckAccessoryFile(file) == null;
+        }
+        if (assetType == Type.Gear)
+        {
+            Writer.Info(LogGroup.AssetValidation, "gear rejected: RE:R games have no gear yet");
+            return false;
+        }
         try
         {
             var s = new StreamContent(file);
@@ -244,6 +269,92 @@ public class AssetsService : ServiceBase, IService
         }
 
         return false;
+    }
+
+    /// <summary>Why an uploaded accessory model can't be used, in words for the uploader; null when it is fine.</summary>
+    public static async Task<string?> CheckAccessoryFile(Stream file)
+    {
+        var data = await ReadLimited(file, RerAccessory.MaxFileBytes);
+        if (data == null) return $"The model file is too large (the limit is {RerAccessory.MaxFileBytes / 1024 / 1024} MB).";
+        try
+        {
+            RerAccessory.Read(data);
+            return null;
+        }
+        catch (RerAccessory.BadModelException e)
+        {
+            return e.Message;
+        }
+        catch (Exception e)
+        {
+            Writer.Info(LogGroup.AssetValidation, "accessory model could not be read: {0}", e.Message);
+            return "The model file can't be read. Export it from Blender as glTF Binary (.glb).";
+        }
+    }
+
+    private static async Task<byte[]?> ReadLimited(Stream stream, int limit)
+    {
+        using var buffer = new MemoryStream();
+        var chunk = new byte[81920];
+        int read;
+        while ((read = await stream.ReadAsync(chunk)) > 0)
+        {
+            if (buffer.Length + read > limit) return null;
+            buffer.Write(chunk, 0, read);
+        }
+        return buffer.ToArray();
+    }
+
+    private static readonly Dictionary<long, RerAccessory.Model?> AccessoryCache = new();
+    private static readonly object AccessoryCacheLock = new();
+
+    /// <summary>
+    /// An accessory's 3D model (its newest version), or null when the item has none RE:R can read (for example an
+    /// old Roblox item). Read models are kept in memory by version.
+    /// </summary>
+    public async Task<RerAccessory.Model?> GetAccessoryModel(long assetId)
+    {
+        Dto.Assets.AssetVersionEntry version;
+        try
+        {
+            version = await GetLatestAssetVersion(assetId);
+        }
+        catch (RecordNotFoundException)
+        {
+            return null;
+        }
+        if (string.IsNullOrEmpty(version.contentUrl)) return null;
+        lock (AccessoryCacheLock)
+        {
+            if (AccessoryCache.TryGetValue(version.assetVersionId, out var known)) return known;
+        }
+        RerAccessory.Model? model = null;
+        try
+        {
+            await using var content = await GetAssetContent(version.contentUrl);
+            var data = await ReadLimited(content, RerAccessory.MaxFileBytes);
+            if (data != null && RerAccessory.LooksLikeGlb(data)) model = RerAccessory.Read(data);
+        }
+        catch (Exception e)
+        {
+            Writer.Info(LogGroup.AssetRender, "no RE:R model for accessory {0}: {1}", assetId, e.Message);
+        }
+        lock (AccessoryCacheLock)
+        {
+            if (AccessoryCache.Count > 500) AccessoryCache.Clear();
+            AccessoryCache[version.assetVersionId] = model;
+        }
+        return model;
+    }
+
+    /// <summary>An accessory's catalog picture, drawn from its model.</summary>
+    private async Task CreateAccessoryThumbnail(long assetId)
+    {
+        var model = await GetAccessoryModel(assetId) ?? throw new Exception("accessory " + assetId + " has no RE:R model");
+        var png = await Task.Run(() => RerRenderer.RenderAccessory(model));
+        var latest = await GetLatestAssetVersion(assetId);
+        var key = await UploadAssetContent(new MemoryStream(png), Configuration.ThumbnailsDirectory, "png");
+        await InsertOrReplaceThumbnail(assetId, latest.assetVersionId, key, ModerationStatus.ReviewApproved);
     }
 
     public async Task<Imager?> ValidateImage(Stream content)
@@ -288,7 +399,11 @@ public class AssetsService : ServiceBase, IService
                 return img;
         }
 
-        if (type == Models.Assets.Type.TeeShirt)
+        if (type == Models.Assets.Type.TeeShirt && img.width <= 2048 && img.height <= 2048)
+            return img;
+
+        // Faces go on the front of the head; they are drawn square.
+        if (type == Models.Assets.Type.Face && img.width is >= 32 and <= 1024 && img.height is >= 32 and <= 1024)
             return img;
 
         return null;
@@ -416,6 +531,110 @@ public class AssetsService : ServiceBase, IService
         await InsertOrReplaceThumbnail(assetId, latestVersion.assetVersionId, key, ModerationStatus.ReviewApproved);
     }
     
+    /// <summary>
+    /// The picture file behind an Image/Decal, or behind a clothing item or face (whose version points at an Image).
+    /// Null when there is none.
+    /// </summary>
+    public async Task<string?> GetPictureContentKey(long assetId, Models.Assets.Type assetType)
+    {
+        var version = await GetLatestAssetVersion(assetId);
+        if (assetType is Type.Image or Type.Decal)
+            return version.contentUrl;
+        if (version.contentId == 0) return null;
+        var image = await GetLatestAssetVersion(version.contentId);
+        return image.contentUrl;
+    }
+
+    // Where the parts of a 585 x 559 clothing template are (the front of each part).
+    private static readonly Rectangle TemplateTorsoFront = new(231, 74, 128, 128);
+    private static readonly Rectangle TemplateRightLimbFront = new(217, 355, 64, 128);
+    private static readonly Rectangle TemplateLeftLimbFront = new(308, 355, 64, 128);
+
+    /// <summary>
+    /// A 420 x 420 thumbnail made straight from an item's picture: the picture itself for images, faces and
+    /// t-shirts, and the front of the body (torso with arms or legs) for shirts and pants.
+    /// </summary>
+    private async Task CreateFlatThumbnail(long assetId, Models.Assets.Type assetType)
+    {
+        // One at a time, on a service of its own: this often runs in the background next to other work on a
+        // shared service (whose open transaction it must not use), and items with the same picture would write the
+        // same thumbnail file.
+        await FlatThumbnailLock.WaitAsync();
+        try
+        {
+            using var own = new AssetsService();
+            await own.CreateFlatThumbnailLocked(assetId, assetType);
+        }
+        finally
+        {
+            FlatThumbnailLock.Release();
+        }
+    }
+
+    private static readonly SemaphoreSlim FlatThumbnailLock = new(1, 1);
+
+    private async Task CreateFlatThumbnailLocked(long assetId, Models.Assets.Type assetType)
+    {
+        var key = await GetPictureContentKey(assetId, assetType);
+        if (string.IsNullOrEmpty(key))
+            throw new Exception("no picture for asset " + assetId);
+        await using var content = await GetAssetContent(key);
+        await using var buffer = new MemoryStream();
+        await content.CopyToAsync(buffer);
+        buffer.Position = 0;
+        var info = await Image.IdentifyAsync(buffer);
+        if (info == null || info.Width > 2048 || info.Height > 2048)
+            throw new Exception("picture too large or unreadable for asset " + assetId);
+        buffer.Position = 0;
+        using var picture = await Image.LoadAsync<SixLabors.ImageSharp.PixelFormats.Rgba32>(buffer);
+
+        SixLabors.ImageSharp.Image<SixLabors.ImageSharp.PixelFormats.Rgba32> art;
+        var pixelArt = false;
+        if (assetType is Type.Shirt or Type.Pants && picture.Width == 585 && picture.Height == 559)
+        {
+            // Shirts: right arm, torso, left arm side by side. Pants: torso over the two legs.
+            pixelArt = true;
+            var torso = picture.Clone(x => x.Crop(TemplateTorsoFront));
+            var right = picture.Clone(x => x.Crop(TemplateRightLimbFront));
+            var left = picture.Clone(x => x.Crop(TemplateLeftLimbFront));
+            if (assetType == Type.Shirt)
+            {
+                art = new(256, 128);
+                art.Mutate(x => x.DrawImage(right, new Point(0, 0), 1f).DrawImage(torso, new Point(64, 0), 1f).DrawImage(left, new Point(192, 0), 1f));
+            }
+            else
+            {
+                art = new(128, 256);
+                art.Mutate(x => x.DrawImage(torso, new Point(0, 0), 1f).DrawImage(right, new Point(0, 128), 1f).DrawImage(left, new Point(64, 128), 1f));
+            }
+            torso.Dispose();
+            right.Dispose();
+            left.Dispose();
+        }
+        else
+        {
+            art = picture.Clone();
+        }
+
+        using (art)
+        {
+            art.Mutate(x => x.Resize(new ResizeOptions
+            {
+                Size = new Size(380, 380),
+                Mode = ResizeMode.Max,
+                Sampler = pixelArt ? KnownResamplers.NearestNeighbor : KnownResamplers.Bicubic,
+            }));
+            using var thumb = new Image<SixLabors.ImageSharp.PixelFormats.Rgba32>(420, 420);
+            thumb.Mutate(x => x.DrawImage(art, new Point((420 - art.Width) / 2, (420 - art.Height) / 2), 1f));
+            await using var output = new MemoryStream();
+            await thumb.SaveAsPngAsync(output);
+            output.Position = 0;
+            var thumbKey = await UploadAssetContent(output, Configuration.ThumbnailsDirectory, "png");
+            var latest = await GetLatestAssetVersion(assetId);
+            await InsertOrReplaceThumbnail(assetId, latest.assetVersionId, thumbKey, ModerationStatus.ReviewApproved);
+        }
+    }
+
     private async Task CreatePackageThumbnail(long assetId, CancellationToken? cancellationToken = null)
     {
         var latestVersion = await GetLatestAssetVersion(assetId);
@@ -480,13 +699,25 @@ public class AssetsService : ServiceBase, IService
         await InsertOrReplaceThumbnail(assetId, latestVersion.assetVersionId, key, ModerationStatus.ReviewApproved);
     }
 
+    /// <summary>A picture of an RE:R place drawn by RerRenderer, or null for other (old Roblox) place files.</summary>
+    private async Task<Stream?> RenderPlacePicture(long placeId, int width, int height)
+    {
+        using var rer = ServiceProvider.GetOrCreate<RerGameService>();
+        var content = await rer.GetPlaceContent(placeId);
+        if (RerPlace.Check(content) != null) return null;
+        var png = await Task.Run(() => RerRenderer.RenderPlace(content, width, height));
+        return png == null ? null : new MemoryStream(png);
+    }
+
     private async Task CreateGameThumbnail(long assetId, CancellationToken? cancellationToken = null)
     {
         var latestVersion = await GetLatestAssetVersion(assetId);
-        var response = await Rendering.CommandHandler.RequestAssetGame(assetId, 640, 360, cancellationToken);
+        // RE:R places are drawn here from their own parts (no uploaded pictures), so they need no review.
+        var drawn = await RenderPlacePicture(assetId, 640, 360);
+        var response = drawn ?? await Rendering.CommandHandler.RequestAssetGame(assetId, 640, 360, cancellationToken);
         var key = await UploadAssetContent(response, Configuration.ThumbnailsDirectory, "png");
         await InsertOrReplaceThumbnail(assetId, latestVersion.assetVersionId, key,
-            ModerationStatus.AwaitingApproval);
+            drawn != null ? ModerationStatus.ReviewApproved : ModerationStatus.AwaitingApproval);
     }
 
     /// <summary>
@@ -529,15 +760,18 @@ public class AssetsService : ServiceBase, IService
 
     private async Task CreateGameIcon(long assetId, Stream? thumbnailToUse = null, CancellationToken? cancellationToken = null)
     {
+        var drawn = false;
         if (thumbnailToUse == null)
         {
             Writer.Info(LogGroup.GameIconRender, "start game icon render. placeId={0}", assetId);
-            thumbnailToUse = await Rendering.CommandHandler.RequestAssetGame(assetId, 420, 420, cancellationToken);
+            thumbnailToUse = await RenderPlacePicture(assetId, 420, 420);
+            drawn = thumbnailToUse != null;
+            thumbnailToUse ??= await Rendering.CommandHandler.RequestAssetGame(assetId, 420, 420, cancellationToken);
             Writer.Info(LogGroup.GameIconRender, "game icon render over. placeId={0}", assetId);
         }
 
         var key = await UploadAssetContent(thumbnailToUse, Configuration.ThumbnailsDirectory, "png");
-        await InsertOrReplaceIcon(assetId, key, ModerationStatus.AwaitingApproval);
+        await InsertOrReplaceIcon(assetId, key, drawn ? ModerationStatus.ReviewApproved : ModerationStatus.AwaitingApproval);
     }
 
     private async Task CreateTeeShirtThumbnail(long assetId, CancellationToken? cancellationToken = null)
@@ -607,14 +841,15 @@ public class AssetsService : ServiceBase, IService
         List<Task> thumbRequests = new();
         switch (assetType)
         {
+            // Pictures and clothing: RE:R has no Roblox renderer, so these get a flat thumbnail made from the picture.
             case Models.Assets.Type.Image:
             case Models.Assets.Type.Decal:
             case Models.Assets.Type.Face:
-                thumbRequests.Add(CreateAssetTextureThumbnail(assetId, assetType, cancellationToken));
-                break;
-            // clothing
             case Models.Assets.Type.Shirt:
             case Models.Assets.Type.Pants:
+            case Models.Assets.Type.TeeShirt:
+                thumbRequests.Add(CreateFlatThumbnail(assetId, assetType));
+                break;
             // package stuff
             case Type.Torso:
             case Type.Head:
@@ -626,9 +861,6 @@ public class AssetsService : ServiceBase, IService
                 break;
             case Models.Assets.Type.Package:
                 thumbRequests.Add(CreatePackageThumbnail(assetId, cancellationToken));
-                break;
-            case Models.Assets.Type.TeeShirt:
-                thumbRequests.Add(CreateTeeShirtThumbnail(assetId, cancellationToken));
                 break;
             // items without custom icons
             case Models.Assets.Type.Animation:
@@ -651,15 +883,18 @@ public class AssetsService : ServiceBase, IService
                 // todo: create icon with same method as tee shirt render (no bg), but crop result to circle
                 throw new Exception("NotImplemented");
             case Models.Assets.Type.Place:
-                thumbRequests.Add(CreateGameThumbnail(assetId, cancellationToken));
-                thumbRequests.Add(CreateGameIcon(assetId, default, cancellationToken));
+                // one after the other: both use this service's database connection, which can't run two commands at once
+                thumbRequests.Add(((Func<Task>)(async () =>
+                {
+                    await CreateGameThumbnail(assetId, cancellationToken);
+                    await CreateGameIcon(assetId, default, cancellationToken);
+                }))());
                 break;
             case Models.Assets.Type.Mesh:
             case Models.Assets.Type.MeshPart:
                 thumbRequests.Add(CreateMeshThumbnail(assetId, cancellationToken));
                 break;
             case Type.Hat:
-            case Type.Gear:
             case Type.HairAccessory:
             case Type.NeckAccessory:
             case Type.ShoulderAccessory:
@@ -667,6 +902,10 @@ public class AssetsService : ServiceBase, IService
             case Type.FrontAccessory:
             case Type.FaceAccessory:
             case Type.WaistAccessory:
+                // RE:R accessories are drawn from their 3D model
+                thumbRequests.Add(CreateAccessoryThumbnail(assetId));
+                break;
+            case Type.Gear:
                 thumbRequests.Add(CreateAssetThumbnail(assetId, cancellationToken));
                 break;
             default:
@@ -908,14 +1147,12 @@ public class AssetsService : ServiceBase, IService
         });
     }
 
-    public async Task<CreatePlaceResponse> CreatePlace(long creatorId, CreatorType creatorType, long creatorUserId)
+    public async Task<CreatePlaceResponse> CreatePlace(long creatorId, CreatorType creatorType, long creatorUserId, string name = "Place", string? placeJson = null)
     {
         FeatureFlags.FeatureCheck(FeatureFlag.UploadContentEnabled);
-        var basePlateLocation = Configuration.PublicDirectory + "/Baseplate.rbxl";
-        await using var basePlateFile = new FileStream(basePlateLocation, FileMode.Open, FileAccess.Read,
-            FileShare.ReadWrite,
-            default, FileOptions.Asynchronous);
-        var place = await CreateAsset("Place", null, creatorUserId, creatorType, creatorId, basePlateFile,
+        // New places start from the RE:R baseplate template (a JSON place file, see RerPlace).
+        await using var basePlateFile = placeJson == null ? RerPlace.DefaultPlaceStream() : new MemoryStream(System.Text.Encoding.UTF8.GetBytes(placeJson));
+        var place = await CreateAsset(name, null, creatorUserId, creatorType, creatorId, basePlateFile,
             Type.Place, Genre.All, ModerationStatus.ReviewApproved, DateTime.UtcNow, DateTime.UtcNow);
         return new()
         {
@@ -1542,7 +1779,7 @@ WHERE asset_type = :asset_type AND asset.id < :id AND NOT asset.is_18_plus ORDER
     public async Task<bool> CanUserModifyItem(long assetId, long userId)
     {
         // todo: move IsOwner() to service
-        if (userId == 12) return true;
+        if (Configuration.OwnerUserId != 0 && userId == Configuration.OwnerUserId) return true;
         
         var details = await GetAssetCatalogInfo(assetId);
         switch (details.creatorType)
@@ -1915,7 +2152,7 @@ WHERE asset_type = :asset_type AND asset.id < :id AND NOT asset.is_18_plus ORDER
             var balance = await db.QuerySingleOrDefaultAsync<UserEconomy>(
                 "SELECT balance_robux as robux FROM user_economy WHERE user_id =:id", new {id = contextUserId});
             if (balance.robux < bidAmount)
-                throw new ArgumentException("User does not enough Robux to purchase this ad");
+                throw new ArgumentException("User does not enough Rebux to purchase this ad");
             // Start the ad
             await db.ExecuteAsync(
                 "UPDATE asset_advertisement SET updated_at = :updated_at, bid_amount_robux_all = bid_amount_robux_all + :amt, bid_amount_robux_last_run = :amt, impressions_last_run = 0, clicks_last_run = 0, bid_amount_tix_last_run = 0 WHERE id = :id",

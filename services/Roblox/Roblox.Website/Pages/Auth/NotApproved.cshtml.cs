@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using Roblox.Dto.Moderation;
 using Roblox.Dto.Users;
 using Roblox.Models.Sessions;
 using Roblox.Models.Users;
@@ -12,6 +13,23 @@ public class NotApproved : RobloxPageModel
 {
     public UserBanEntry? ban { get; set; }
     public bool unlockAccount { get; set; }
+
+    // RE:R ban appeals
+    public List<BanAppealEntry> appeals { get; set; } = new();
+    /// <summary>Null when the user may submit an appeal right now.</summary>
+    public string? appealBlockedReason { get; set; }
+    [BindProperty]
+    public string? appealMessage { get; set; }
+    public string? appealError { get; set; }
+    public bool appealSubmitted { get; set; }
+
+    private async Task LoadAppeals()
+    {
+        if (userSession == null || ban == null) return;
+        appeals = (await services.moderation.GetAppealsForUser(userSession.userId)).ToList();
+        // Temporary bans that have run out are unlocked with the button, no appeal needed.
+        appealBlockedReason = ban.canUnlock ? "Your ban has expired." : await services.moderation.GetAppealBlockReason(userSession.userId);
+    }
 
     private async Task LoadBan()
     {
@@ -36,6 +54,31 @@ public class NotApproved : RobloxPageModel
         await LoadBan();
         if (ban == null)
             return Redirect("/home");
+        await LoadAppeals();
+        return new PageResult();
+    }
+
+    public async Task<IActionResult> OnPostAppeal()
+    {
+        await LoadBan();
+        if (ban == null || userSession == null)
+            return Redirect("/home");
+        try
+        {
+            await services.cooldown.CooldownCheck("BanAppeal:Submit:" + userSession.userId, TimeSpan.FromSeconds(30));
+            await services.moderation.CreateAppeal(userSession.userId, appealMessage);
+            appealSubmitted = true;
+            appealMessage = null;
+        }
+        catch (RobloxException e)
+        {
+            appealError = e.errorMessage;
+        }
+        catch (Roblox.Services.CooldownException)
+        {
+            appealError = "Please wait a moment before trying again.";
+        }
+        await LoadAppeals();
         return new PageResult();
     }
 
@@ -50,6 +93,7 @@ public class NotApproved : RobloxPageModel
             return new RedirectResult("/home");
         }
 
+        await LoadAppeals();
         return new PageResult();
     }
 }

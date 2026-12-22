@@ -14,6 +14,8 @@ namespace Roblox.Rendering
         private static ClientWebSocket? ws { get; set; }
         private static Dictionary<string, Func<RenderResponse<Stream>,int>> resultListeners { get; } = new();
         private static Uri wsUrl { get; set; }
+        private static long failedConnects { get; set; }
+        private static DateTime lastUnavailableLog { get; set; } = DateTime.MinValue;
 
         public static void Configure(string baseUrl, string authorization)
         {
@@ -105,17 +107,22 @@ namespace Roblox.Rendering
                     
                     if (wsCurrentState is WebSocketState.Aborted or WebSocketState.Closed or WebSocketState.None or WebSocketState.CloseReceived or WebSocketState.CloseSent)
                     {
-                        Console.WriteLine("[info] ws connection is in state {0}, so we are re-connecting", ws.State);
+                        if (failedConnects == 0)
+                            Console.WriteLine("[info] ws connection is in state {0}, so we are re-connecting", ws.State);
                         mux.WaitOne();
                         ws = new ClientWebSocket();
                         mux.ReleaseMutex();
                         await ws.ConnectAsync(wsUrl, CancellationToken.None);
+                        failedConnects = 0;
                     }
                     await ListenForMessages();
                 }
                 catch (Exception e)
                 {
-                    Console.WriteLine("[info] ConnectionManager got error in ws connection {0}", e.Message);
+                    // The render service is optional (RE:R does not ship one), so say it once, then every 10 minutes.
+                    if (failedConnects % 120 == 0)
+                        Console.WriteLine("[info] render service at {0} is not reachable ({1}); avatar and item thumbnails will not be drawn. Retrying quietly.", wsUrl.GetLeftPart(UriPartial.Path), e.Message);
+                    failedConnects++;
                     await Task.Delay(TimeSpan.FromSeconds(5));
                 }
             }
@@ -150,7 +157,11 @@ namespace Roblox.Rendering
             var bits = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(cmd));
             while (ws is not {State: WebSocketState.Open})
             {
-                Writer.Info(LogGroup.GeneralRender, "Ws not available, retry in a second");
+                if (DateTime.UtcNow - lastUnavailableLog > TimeSpan.FromMinutes(10))
+                {
+                    lastUnavailableLog = DateTime.UtcNow;
+                    Writer.Info(LogGroup.GeneralRender, "Ws not available, retry in a second");
+                }
 #if DEBUG 
                 await Task.Delay(TimeSpan.FromSeconds(60), cancellationToken  ?? CancellationToken.None);
 #else

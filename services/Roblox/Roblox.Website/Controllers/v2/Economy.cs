@@ -47,7 +47,9 @@ public class EconomyControllerV2 : ControllerBase
         {
             "sale" => PurchaseType.Sale,
             "purchase" => PurchaseType.Purchase,
-            "premiumStipend" => PurchaseType.BuildersClubStipend,
+            "premiumstipend" => PurchaseType.BuildersClubStipend, // input is lower-cased above
+            "eventrobux" => PurchaseType.EventRobuxGrant,
+            "event-robux" => PurchaseType.EventRobuxGrant,
             "group-payout" => PurchaseType.GroupPayouts,
             "grouppayout" => PurchaseType.GroupPayouts,
             "grouppayouts" => PurchaseType.GroupPayouts,
@@ -148,6 +150,16 @@ public class EconomyControllerV2 : ControllerBase
                     details = null;
                     typeOverride = "Group Revenue Payout";
                 }
+                else if (c.type is PurchaseType.EventRobuxGrant)
+                {
+                    details = null;
+                    typeOverride = "Event Reward";
+                }
+                else if (c.type is PurchaseType.BuildersClubStipend)
+                {
+                    details = null;
+                    typeOverride = "Builders Club Stipend";
+                }
                 else
                 {
                     // TODO: Don't error, but log this somewhere so we know to add the missing subType
@@ -222,15 +234,26 @@ public class EconomyControllerV2 : ControllerBase
         return await GetTransactions(groupId, CreatorType.Group, transactionType, limit, cursor);
     }
 
+    /// <summary>
+    /// Retro Economy: Redux has no Tix/Robux exchange: Robux only come from staff event grants, so converting
+    /// Tix into Robux would defeat the point. Opening orders and viewing the market are permanently closed.
+    /// Viewing and closing your own (legacy) orders still works so nobody's funds can get stuck - the
+    /// 20261218000001 migration also refunds every open order automatically.
+    /// </summary>
+    private static void CurrencyExchangeClosed()
+    {
+        throw new RobloxException(400, 0, "The Tix/Rebux exchange is closed. Earn Tix by playing games; Rebux are awarded at events.");
+    }
+
     private void FeatureCheckCurrencyExchange()
     {
-        FeatureFlags.FeatureCheck(FeatureFlag.EconomyEnabled, FeatureFlag.CurrencyExchangeEnabled);
+        FeatureFlags.FeatureCheck(FeatureFlag.EconomyEnabled);
     }
 
     [HttpGet("currency-exchange/market/activity")]
     public async Task<dynamic> GetMarketActivity()
     {
-        FeatureCheckCurrencyExchange();
+        CurrencyExchangeClosed();
         
         var robuxAverage = await services.currencyExchange.GetAverageRate(CurrencyType.Robux);
         var tixAverage = await services.currencyExchange.GetAverageRate(CurrencyType.Tickets);
@@ -272,7 +295,7 @@ public class EconomyControllerV2 : ControllerBase
     [HttpPost("currency-exchange/orders/create")]
     public async Task CreateCurrencyExchangeOrder([Required, FromBody] CreateExchangeOrderRequest request)
     {
-        FeatureCheckCurrencyExchange();
+        CurrencyExchangeClosed();
         await services.currencyExchange.PlaceOrder(safeUserSession.userId, request.amount, request.desiredRate,
             request.sourceCurrency, request.isMarketOrder);
     }

@@ -130,7 +130,8 @@ public class ChatControllerV2 : ControllerBase
     public async Task<dynamic> SendMessage([Required, FromBody] Dto.Chat.SendMessageRequest request)
     {
         FeatureFlags.FeatureCheck(FeatureFlag.WebsiteChat);
-        var resp = await services.chat.SendMessage(request.conversationId, safeUserSession.userId, request.message);
+        var filtered = await services.moderation.FilterChat(request.message, safeUserSession.userId);
+        var resp = await services.chat.SendMessage(request.conversationId, safeUserSession.userId, filtered);
         return new
         {
             content = resp.message,

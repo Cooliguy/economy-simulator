@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Roblox.Libraries.Security;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
@@ -54,14 +55,23 @@ namespace Roblox.Website.Controllers
             services = new ControllerServicesExtended();
         }
 
+        /// <summary>
+        /// The requester's raw IP address. NEVER store, log or display this value - pass it straight to
+        /// <see cref="GetIP(string, string?)"/>. The Cloudflare header is only honoured when
+        /// Privacy:TrustCloudflareHeaders is enabled or the request comes from Cloudflare's own addresses;
+        /// otherwise anyone could spoof it to dodge rate limits.
+        /// </summary>
         public static string GetRequesterIpRaw(HttpContext ctx)
         {
             Debug.Assert(ctx != null);
-            // Check for cloudflare
             var headers = ctx.Request.Headers;
-            if (headers.ContainsKey("cf-connecting-ip"))
+            // The header is believed when the site is set to trust it, or when the request really came from
+            // Cloudflare (or a Cloudflare Tunnel on this machine): otherwise every visitor would look like a
+            // Cloudflare server, and the game app's join check (same IP as the browser) would fail.
+            if ((Roblox.Configuration.TrustCloudflareHeaders || Roblox.Services.CloudflareAddresses.IsTrustedProxy(ctx.Connection.RemoteIpAddress))
+                && headers.TryGetValue("cf-connecting-ip", out var cfIp) && !string.IsNullOrWhiteSpace(cfIp))
             {
-                return headers["cf-connecting-ip"];
+                return cfIp.ToString();
             }
 
             var ipString = ctx.Connection.RemoteIpAddress?.ToString();
@@ -75,113 +85,17 @@ namespace Roblox.Website.Controllers
             return GetRequesterIpRaw(HttpContext);
         }
 
-        private static Dictionary<string, string> ipToKeyMap { get; } = new();
-        private static Mutex ipToKeyMux { get; } = new();
-
-        private class RedisIpHashSetupV1
-        {
-            public Dictionary<string,string> digitToGuid { get; set; }
-            public string endKey { get; set; }
-        }
-        
-        private static RedisIpHashSetupV1? redisIpHashSetup { get; set; }
-        private static Mutex redisIpHashSetupMux = new();
-        public static void InitializeIpHashSetup()
-        {
-            if (redisIpHashSetup != null)
-                return;
-            
-            lock (redisIpHashSetupMux)
-            {
-                if (redisIpHashSetup != null)
-                    return;
-
-                var key = "IpHashKeyV1";
-                var data = Roblox.Services.Cache.distributed.StringGet(key);
-                if (data == null)
-                {
-                    var c = new RedisIpHashSetupV1
-                    {
-                        digitToGuid = new Dictionary<string, string>()
-                    };
-                    for (var i = 0; i < 10; i++)
-                    {
-                        c.digitToGuid[i.ToString()] = Guid.NewGuid().ToString() + Guid.NewGuid();
-                    }
-
-                    c.endKey = Guid.NewGuid().ToString() + Guid.NewGuid();
-                    Roblox.Services.Cache.distributed.StringSet(key, JsonSerializer.Serialize(c));
-                    redisIpHashSetup = c;
-                }
-                else
-                {
-                    redisIpHashSetup = JsonSerializer.Deserialize<RedisIpHashSetupV1>(data);
-                }
-            }
-        }
-        
-        public static ulong ConvertFromIpAddressToInteger(string ipAddress)
-        {
-            var address = IPAddress.Parse(ipAddress);
-            address = address.MapToIPv6();
-            byte[] bytes = address.GetAddressBytes();
-
-            // flip big-endian(network order) to little-endian
-            if (BitConverter.IsLittleEndian)
-            {
-                Array.Reverse(bytes);
-            }
-            
-            return BitConverter.ToUInt64(bytes, 0);
-        }
-        
         /// <summary>
-        /// GetIP returns a hashed version of the current user's IP address.
+        /// GetIP returns a one-way, keyed hash (HMAC-SHA256) of an IP address. Only this hash may be stored
+        /// (redis rate-limit keys, alt detection) - see <see cref="IpHasher"/>.
         /// </summary>
         /// <remarks>
         /// The specific hash format should not matter, in case we need to update this some day.
         /// </remarks>
-        /// <returns>A hash of an arbitrary size</returns>
+        /// <returns>A base64 hash</returns>
         public static string GetIP(string trueIp, string? salt = null)
         {
-            InitializeIpHashSetup();
-            // Convert IP to a unit
-            var ip = ConvertFromIpAddressToInteger(trueIp);
-            // Get first digit in ip
-            var first = ip.ToString().Substring(0, 1);
-            // Get last digit in ip
-            var last = ip.ToString().Substring(ip.ToString().Length - 1);
-            var keyToUse = redisIpHashSetup.digitToGuid[first];
-            // randomize
-            if (first is "2" or "6" or "3" or "7")
-                keyToUse = new string(keyToUse.ToCharArray().Reverse().ToArray());
-            
-            var key = keyToUse + ip;
-            if (last != "9")
-                key += redisIpHashSetup.digitToGuid[last];
-            else
-                key += redisIpHashSetup.digitToGuid[last].ToUpper();
-            
-            for (var i = 0; i < ip.ToString().Length; i++)
-            {
-                var toAdd = redisIpHashSetup.digitToGuid[ip.ToString()[i].ToString()];
-                if (toAdd.Length >= i)
-                {
-                    toAdd = toAdd.Substring(i, i+1);
-                }
-                else
-                {
-                    toAdd = toAdd.Substring(0, 2);
-                }
-                key += toAdd;
-            }
-
-            if (salt != null)
-                key += salt;
-
-            using var alg = SHA512.Create();
-            var hash = alg.ComputeHash(Encoding.UTF8.GetBytes(key + redisIpHashSetup.endKey));
-            return Convert.ToBase64String(hash);
+            return IpHasher.Hash(trueIp, salt);
         }
 
         /// <summary>

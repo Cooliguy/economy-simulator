@@ -1,0 +1,8 @@
+{
+  "authorization": "CHANGE_ME (openssl rand -base64 48; must equal GameServerAuthorization in appsettings.json)",
+  "websiteBotAuth": "CHANGE_ME",
+  "baseUrl": "http://localhost:5000",
+  "rccPort": 64989,
+  "port": 3189,
+  "thumbnailWebsocketPort": 3040
+}

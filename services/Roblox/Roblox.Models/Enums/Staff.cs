@@ -82,4 +82,13 @@ public enum Access
     CreateBundleCopiedFromRoblox,
     GetSaleHistoryForAsset,
     RefundAndDeleteFirstPartyAssetSale,
+    // Retro Economy: Redux. Append only - values are stored as integers in the database.
+    /// <summary>Award event Robux to players (logged in event_robux_grant).</summary>
+    GrantEventRobux,
+    /// <summary>Put a price in Robux on catalog items / game passes. Everyone else sells for Tix.</summary>
+    SetRobuxPrice,
+    /// <summary>Review and decide ban appeals.</summary>
+    ManageAppeals,
+    /// <summary>Review accounts flagged by automated systems (anti-cheat, ticket mismatches, etc).</summary>
+    ReviewModerationFlags,
 }

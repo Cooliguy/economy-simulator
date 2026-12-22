@@ -435,10 +435,18 @@ public class WebController : ControllerBase
         FeatureFlags.FeatureCheck(FeatureFlag.AssetCommentsEnabled);
         try
         {
+            await services.moderation.EnsureAllowed(request.text, "Your comment", userSession.userId);
             await services.assets.AddComment(request.assetId, userSession.userId, request.text);
             return new
             {
                 ErrorCode = (string?)null,
+            };
+        }
+        catch (Roblox.Services.Exceptions.TextFilteredException)
+        {
+            return new
+            {
+                ErrorCode = "Filtered",
             };
         }
         catch (ArgumentException e)
@@ -577,6 +585,7 @@ public class WebController : ControllerBase
         Models.Assets.Type.Shirt,
         Models.Assets.Type.Pants,
         Models.Assets.Type.Image,
+        Models.Assets.Type.Face,
     };
 
     private static int pendingAssetUploads { get; set; } = 0;
@@ -634,9 +643,11 @@ public class WebController : ControllerBase
         await services.cooldown.CooldownCheck("Develop:Upload:StartUserId:" + userSession.userId, TimeSpan.FromSeconds(5));
         // IP flood check too! same limit as userId for now
         await services.cooldown.CooldownCheck("Develop:Upload:StartIp:" + GetIP(), TimeSpan.FromSeconds(5));
+        await services.moderation.EnsureAllowed(request.name, "The name", userSession.userId);
         
+        // Clothing and faces are pictures: an Image asset holds the file and the item points at it.
         var isClothing =
-            request.assetType is Models.Assets.Type.Shirt or Models.Assets.Type.Pants or Models.Assets.Type.TeeShirt;
+            request.assetType is Models.Assets.Type.Shirt or Models.Assets.Type.Pants or Models.Assets.Type.TeeShirt or Models.Assets.Type.Face;
         var isAudio = request.assetType is Models.Assets.Type.Audio;
         var isImage = request.assetType is Models.Assets.Type.Image;
 
@@ -719,8 +730,12 @@ public class WebController : ControllerBase
                 // create the asset
                 var asset = await services.assets.CreateAsset(request.name, null, userSession.userId, creatorType, creatorId, null, request.assetType, Genre.All, imageAsset.moderationStatus, default,
                     default, default, default, imageAsset.assetId);
-                // give asset to user
-                await services.users.CreateUserAsset(userSession.userId, asset.assetId);
+                // give asset to user (faces are already given to their creator by CreateAsset)
+                if (request.assetType != Models.Assets.Type.Face)
+                    await services.users.CreateUserAsset(userSession.userId, asset.assetId);
+                // thumbnails, so staff can review the picture and the item shows in the catalog
+                await services.assets.RenderAssetAsync(imageAsset.assetId, Models.Assets.Type.Image);
+                await services.assets.RenderAssetAsync(asset.assetId, request.assetType);
                 return asset;
             }
             else if (isImage)
@@ -739,7 +754,7 @@ public class WebController : ControllerBase
                 await services.assets.InsertOrUpdateAssetVersionMetadataImage(imageAsset.assetVersionId, (int)stream.Length,
                     pictureData.width, pictureData.height, pictureData.imageFormat,
                     await services.assets.GenerateImageHash(stream));
-               
+                await services.assets.RenderAssetAsync(imageAsset.assetId, Models.Assets.Type.Image);
                 return imageAsset;
             }
             else if (isAudio)
@@ -747,7 +762,7 @@ public class WebController : ControllerBase
                 // check if has enough
                 var balance = await services.economy.GetBalance(creatorType, creatorId);
                 if (balance.robux < 350)
-                    throw new BadRequestException(0, "Not enough Robux for purchase");
+                    throw new BadRequestException(0, "Not enough Rebux for purchase");
                 // validate auto
                 var stream = request.file.OpenReadStream();
                 var ok = await services.assets.IsAudioValid(stream);

@@ -7,12 +7,25 @@
 	let disabled = false;
 	let errorMessage: string | undefined;
 	import * as rank from "../stores/rank";
+	import Permission from "../components/Permission.svelte";
 	rank.promise.then(() => {
-		if (!rank.is("admin")) {
-			errorMessage = "You must have the administrator permission to do this.";
+		if (!rank.hasPermission("CreateAsset")) {
+			errorMessage = "You need the CreateAsset permission to do this.";
 		}
 	});
-	let assetTypeId;
+	// RE:R items made here: accessories (3D models, .glb) and packages. Faces and clothing: Create Clothing.
+	const itemTypes = [
+		["8", "Hat"],
+		["41", "Hair Accessory"],
+		["42", "Face Accessory"],
+		["43", "Neck Accessory"],
+		["44", "Shoulder Accessory"],
+		["45", "Front Accessory"],
+		["46", "Back Accessory"],
+		["47", "Waist Accessory"],
+		["32", "Package"],
+	];
+	let assetTypeId = "8";
 </script>
 
 <svelte:head>
@@ -38,13 +51,9 @@
 		<div class="col-6">
 			<label for="assettype">Type</label>
 			<select class="form-control" bind:value={assetTypeId}>
-				{#await request.get("/asset/types") then data}
-					{#each Object.getOwnPropertyNames(data.data) as element}
-						{#if !isNaN(parseInt(element))}
-							<option value={element}>{data.data[element]}</option>
-						{/if}
-					{/each}
-				{/await}
+				{#each itemTypes as [id, label]}
+					<option value={id}>{label}</option>
+				{/each}
 			</select>
 		</div>
 		<div class="col-6">
@@ -66,21 +75,34 @@
 			</div>
 		{:else}
 			<div class="col-12 mt-4 mb-4">
-				<label for="rbxm">.RBXM File</label>
-				<input type="file" class="form-control" id="rbxm" />
+				<label for="rbxm">3D model (.glb)</label>
+				<input type="file" class="form-control" id="rbxm" accept=".glb,model/gltf-binary" />
+				<p class="text-muted mt-2 mb-0">
+					Make it in Blender around the <a href="/rer/v1/accessory-template.glb" download>accessory template</a> (the RE:R
+					character: one unit is one body unit, the feet at the middle, facing front). Model the item where it should sit,
+					delete the template, then File &gt; Export &gt; glTF 2.0 with Format "glTF Binary (.glb)". Colours and one
+					picture per material are kept (up to 20,000 triangles, 4 MB). Everything you wear moves with the body.
+				</p>
 			</div>
 		{/if}
 		<div class="col-12">
 			<h3>Economy</h3>
 			<div class="row">
 				<div class="col-4">
-					<label for="name">Price (Optional)</label>
-					<input type="text" class="form-control" id="price" {disabled} />
+					<label for="price-tix">Tix price (optional)</label>
+					<input type="text" class="form-control" id="price-tix" {disabled} />
 				</div>
+				<Permission p="SetRobuxPrice">
+					<div class="col-4">
+						<label for="price">Rebux price (optional)</label>
+						<input type="text" class="form-control" id="price" {disabled} />
+					</div>
+				</Permission>
 				<div class="col-2 mt-4">
 					<label for="is_for_sale">For Sale: </label>
 					<input type="checkbox" class="form-check-input" id="is_for_sale" />
 				</div>
+				<Permission p="MakeItemLimited">
 				<div class="col-6">
 					<label for="description">Limited Status</label>
 					<select class="form-control" id="limited-status">
@@ -97,6 +119,7 @@
 					<label for="description">Offsale Time (EST) (optional)</label>
 					<input type="text" class="form-control" id="offsale-time" placeholder="Format: YYYY-MM-DD HH:MM:SS" />
 				</div>
+				</Permission>
 			</div>
 		</div>
 		<div class="col-12 mt-4">
@@ -113,8 +136,10 @@
 					bodyFormData.append("description", document.getElementById("description").value);
 					bodyFormData.append("assetTypeId", assetTypeId);
 					bodyFormData.append("genre", document.getElementById("assetgenre").value);
-					bodyFormData.append("price", document.getElementById("price").value);
-					let offsaleTime = document.getElementById("offsale-time").value;
+					const value = (id) => (document.getElementById(id) ? document.getElementById(id).value : "");
+					if (value("price")) bodyFormData.append("price", value("price"));
+					if (value("price-tix")) bodyFormData.append("priceTickets", value("price-tix"));
+					let offsaleTime = value("offsale-time");
 					if (offsaleTime) {
 						const v = dayjs(offsaleTime, "YYYY-MM-DD HH:MM:SS");
 						if (!v.isValid()) {
@@ -123,20 +148,25 @@
 						}
 						bodyFormData.append("offsaleDeadline", v.format());
 					}
-					let limStatus = document.getElementById("limited-status").value;
+					let limStatus = value("limited-status");
 					if (limStatus === "limited" || limStatus === "limited_u") {
 						bodyFormData.append("isLimited", "true");
 					}
 					if (limStatus === "limited_u") {
 						bodyFormData.append("isLimitedUnique", "true");
 					}
-					let maxCopies = document.getElementById("max-copies").value;
+					let maxCopies = value("max-copies");
 					if (maxCopies !== "") {
 						bodyFormData.append("maxCopies", maxCopies);
 					}
 					bodyFormData.append("isForSale", document.getElementById("is_for_sale").checked ? "true" : "false");
 					if (document.getElementById("rbxm")) {
-						bodyFormData.append("rbxm", document.getElementById("rbxm").files[0]);
+						const file = document.getElementById("rbxm").files[0];
+						if (!file) {
+							errorMessage = "Choose the item's 3D model (.glb) first.";
+							return;
+						}
+						bodyFormData.append("rbxm", file);
 					}
 					if (assetTypeId === "32") {
 						bodyFormData.append("packageAssetIds", document.getElementById('assetIdsForPackage').value);

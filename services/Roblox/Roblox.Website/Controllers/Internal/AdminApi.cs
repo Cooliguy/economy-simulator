@@ -20,6 +20,8 @@ using Roblox.Dto.Assets;
 using Roblox.Dto.Avatar;
 using Roblox.Dto.Economy;
 using Roblox.Dto.Groups;
+using Roblox.Dto.Moderation;
+using Roblox.Libraries.Moderation;
 using Roblox.Dto.Staff;
 using Roblox.Dto.Users;
 using Roblox.Exceptions;
@@ -191,8 +193,9 @@ public class AdminApiController : ControllerBase
             throw new StaffException("InternalServerError");
         }
 
-        if (safeUserSession.userId != 12)
-            throw new Exception("InternalServerError");
+        // Only the site owner may hand out staff permissions.
+        if (!StaffFilter.IsOwner(safeUserSession.userId))
+            throw new StaffException("Only the owner can grant permissions");
 
         await services.users.AddStaffPermission(userId, permission);
     }
@@ -200,6 +203,8 @@ public class AdminApiController : ControllerBase
     [HttpDelete("staff/permissions"), StaffFilter(Access.SetPermissions)]
     public async Task DeletePermission(long userId, Access permission)
     {
+        if (!StaffFilter.IsOwner(safeUserSession.userId))
+            throw new StaffException("Only the owner can remove permissions");
         await services.users.RemoveStaffPermission(userId, permission);
     }
 
@@ -749,6 +754,7 @@ public class AdminApiController : ControllerBase
             st = AccountStatus.Ok,
             id = request.userId,
         });
+        Roblox.Services.UsersService.InvalidateUserInfo(request.userId);
         // log
         await db.ExecuteAsync("INSERT INTO moderation_unban (user_id, actor_id) VALUES (:user_id, :actor_id)", new
         {
@@ -795,6 +801,7 @@ public class AdminApiController : ControllerBase
             st =  doesExpire ? AccountStatus.Suppressed : AccountStatus.Deleted,
             id = request.userId,
         });
+        Roblox.Services.UsersService.InvalidateUserInfo(request.userId);
         // take all limited items off sale
         await db.ExecuteAsync("UPDATE user_asset SET price = 0 WHERE price != 0 AND user_id = :user_id", new
         {
@@ -869,6 +876,7 @@ public class AdminApiController : ControllerBase
             id = request.userId,
             status = AccountStatus.MustValidateEmail,
         });
+        Roblox.Services.UsersService.InvalidateUserInfo(request.userId);
     }
 
     [HttpPost("user/regenerate-avatar"), StaffFilter(Access.RegenerateAvatar)]
@@ -968,7 +976,7 @@ public class AdminApiController : ControllerBase
         // First, refund the user
         await services.economy.IncrementCurrency(CreatorType.User, userId, transaction.currencyType, transaction.amount);
         // transfer the uaid
-        var bd = await services.users.GetUserIdFromUsername("BadDecisions");
+        var bd = await services.users.GetHoldingUserId();
         if (transaction.userAssetId != 0 && transaction.userAssetId != null)
         {
             await db.ExecuteAsync("UPDATE user_asset SET user_id = :bd WHERE id = :id", new
@@ -1295,7 +1303,7 @@ public class AdminApiController : ControllerBase
                     {
                         "#",
                         "Date",
-                        logType == "robux" ? "Robux Amount" : "Tix Amount",
+                        logType == "robux" ? "Rebux Amount" : "Tix Amount",
                         "UserID",
                         "Username",
                         "Author ID",
@@ -1372,9 +1380,9 @@ public class AdminApiController : ControllerBase
     {
         // temporary
         if (!StaffFilter.IsOwner(userSession.userId))
-            throw new StaffException("Cannot give Robux to this user");
+            throw new StaffException("Cannot give Rebux to this user");
         if (request.robux is <= 0 or > 10000000)
-            throw new StaffException("Invalid robux amount. Must be between 1 and 10M (inclusive)");
+            throw new StaffException("Invalid Rebux amount. Must be between 1 and 10M (inclusive)");
 
         await db.ExecuteAsync("UPDATE user_economy SET balance_robux = balance_robux + :amt WHERE user_id = :user_id",
             new
@@ -1406,7 +1414,7 @@ public class AdminApiController : ControllerBase
         // temporary
         if (!StaffFilter.IsOwner(userSession.userId))
             throw new StaffException("Cannot give remove items from this user");
-        var transferTo = await services.users.GetUserIdFromUsername("BadDecisions");
+        var transferTo = await services.users.GetHoldingUserId();
         var affected = await db.ExecuteAsync(
             "UPDATE user_asset SET price = 0, user_id = :new_user_id, updated_at = now() WHERE user_id = :old_user_id AND user_asset.id = :user_asset_id",
             new
@@ -1431,7 +1439,7 @@ public class AdminApiController : ControllerBase
     [HttpGet("assets/giveitem-circ"), StaffFilter(Access.GiveUserItem)]
     public async Task<IEnumerable<StaffUserAssetTrackEntry>> GetGiveItemCirc(long assetId, int limit)
     {
-        var transferTo = await services.users.GetUserIdFromUsername("BadDecisions");
+        var transferTo = await services.users.GetHoldingUserId();
         return (await db.QueryAsync<StaffUserAssetTrackEntry>(
             "SELECT user_asset.id, user_asset.asset_id as assetId, user_asset.user_id as userId, u.username, user_asset.serial FROM user_asset INNER JOIN \"user\" u ON u.id = user_asset.user_id INNER JOIN \"user_ban\" ub ON ub.user_id = user_asset.user_id WHERE user_asset.asset_id = :asset_id AND ((u.status = :status AND ub.created_at <= :time_sub) OR u.id = :bad) AND user_asset.user_id != 1 ORDER BY user_asset.serial DESC NULLS LAST LIMIT :limit",
             new
@@ -1676,7 +1684,7 @@ Thank you for your understanding,
         };
     }
 
-    [HttpGet("lottery/get-users-eligible")]
+    [HttpGet("lottery/get-users-eligible"), StaffFilter(Access.RunLottery)]
     public async Task<IEnumerable<UserLotteryEntry>> GetEligibleLotteryUsers()
     {
         var eligibleUsers = await db.QueryAsync<UserLotteryEntry>(
@@ -1689,7 +1697,7 @@ Thank you for your understanding,
         return eligibleUsers;
     }
 
-    [HttpGet("lottery/get-items")]
+    [HttpGet("lottery/get-items"), StaffFilter(Access.RunLottery)]
     public async Task<IEnumerable<LotteryItemEntry>> GetLotteryItems()
     {
         var eligibleItems = await db.QueryAsync<LotteryItemEntry>("SELECT a.name, a.id as assetId, a.recent_average_price as recentAveragePrice, u.id as userId, u.online_at as onlineAt, u.username, ua.id as userAssetId FROM user_asset ua INNER JOIN \"user\" u on u.id = ua.user_id INNER JOIN \"asset\" a ON a.id = ua.asset_id WHERE u.id != 1 AND u.online_at <= :time AND (a.is_limited OR a.is_limited_unique) AND NOT a.is_for_sale AND u.status = :status ORDER BY u.online_at LIMIT 1000", new
@@ -1770,6 +1778,10 @@ Thank you for your understanding,
         var details = await services.assets.GetProductForAsset(request.assetId);
         var permissions = (await services.users.GetStaffPermissions(safeUserSession.userId)).Select(c => c.permission).ToArray();
 
+        // Retro Economy: Redux - only the owner and staff with SetRobuxPrice may price items in Robux.
+        if (request.priceRobux is > 0 && !StaffFilter.IsOwner(safeUserSession.userId) && !permissions.Contains(Access.SetRobuxPrice))
+            throw new StaffException("You do not have permission to price items in Rebux");
+
         if (!StaffFilter.IsOwner(safeUserSession.userId))
         {
             if (!permissions.Contains(Access.MakeItemLimited))
@@ -1785,7 +1797,7 @@ Thank you for your understanding,
 
             // cannot update a product that is not owned by the admin account
             var extraInfo = await services.assets.GetAssetCatalogInfo(request.assetId);
-            if (extraInfo.creatorType != CreatorType.User && extraInfo.creatorTargetId != 1)
+            if (extraInfo.creatorType != CreatorType.User || extraInfo.creatorTargetId != 1)
                 throw new StaffException("You do not have permission to update a product that is not owned by the admin account");
             var allowedTypes = new List<Type>()
             {
@@ -2002,12 +2014,180 @@ Thank you for your understanding,
         };
     }
 
+    // ----- Copy My Roblox Item: bringing a creator's own Roblox items over as RE:R items -----
+
+    private const string RobloxCreatorsKey = "roblox_import_creators";
+    private const string RobloxApiKeyKey = "roblox_import_api_key";
+
+    private async Task<string?> GetRerSetting(string key) =>
+        await db.QuerySingleOrDefaultAsync<string?>("SELECT value FROM rer_setting WHERE key = :key", new { key });
+
+    private async Task SetRerSetting(string key, string? value)
+    {
+        if (string.IsNullOrEmpty(value))
+            await db.ExecuteAsync("DELETE FROM rer_setting WHERE key = :key", new { key });
+        else
+            await db.ExecuteAsync(
+                "INSERT INTO rer_setting (key, value, updated_at) VALUES (:key, :value, now()) ON CONFLICT (key) DO UPDATE SET value = :value, updated_at = now()",
+                new { key, value });
+    }
+
+    /// <summary>"user:1, group:2" as (type, id) pairs; throws on anything else.</summary>
+    private static List<(string type, long id)> ParseRobloxCreators(string? text)
+    {
+        var result = new List<(string type, long id)>();
+        foreach (var raw in (text ?? "").Split(new[] { ',', ' ', '\n', ';' }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var m = Regex.Match(raw.Trim(), @"^(?:(user|group):)?(\d{1,19})$", RegexOptions.IgnoreCase);
+            if (!m.Success || !long.TryParse(m.Groups[2].Value, out var id) || id <= 0)
+                throw new StaffException($"\"{raw}\" is not a Roblox creator. Write user:123 (a Roblox user id) or group:456 (a group id).");
+            var type = m.Groups[1].Success ? m.Groups[1].Value.ToLowerInvariant() : "user";
+            if (!result.Contains((type, id))) result.Add((type, id));
+        }
+        if (result.Count > 20) throw new StaffException("At most 20 Roblox creators.");
+        return result;
+    }
+
+    private static string FormatRobloxCreators(IEnumerable<(string type, long id)> list) =>
+        string.Join(", ", list.Select(c => c.type + ":" + c.id));
+
+    [HttpGet("roblox-import/settings"), StaffFilter(Access.CreateAssetCopiedFromRoblox)]
+    public async Task<dynamic> GetRobloxImportSettings()
+    {
+        return new
+        {
+            creators = await GetRerSetting(RobloxCreatorsKey) ?? "",
+            hasApiKey = !string.IsNullOrEmpty(await GetRerSetting(RobloxApiKeyKey)),
+            canEdit = StaffFilter.IsOwner(safeUserSession.userId),
+        };
+    }
+
+    [HttpPost("roblox-import/settings"), StaffFilter(Access.CreateAssetCopiedFromRoblox)]
+    public async Task<dynamic> SetRobloxImportSettings([Required, FromBody] RobloxImportSettingsRequest request)
+    {
+        // which Roblox accounts count as "mine" is the site owner's choice alone
+        if (!StaffFilter.IsOwner(safeUserSession.userId))
+            throw new StaffException("Only the site owner can change these settings.");
+        var creators = ParseRobloxCreators(request.creators);
+        await SetRerSetting(RobloxCreatorsKey, FormatRobloxCreators(creators));
+        if (request.apiKey != null)
+        {
+            var key = request.apiKey.Trim();
+            if (key.Length > 4096 || key.Any(char.IsControl)) throw new StaffException("That doesn't look like an API key.");
+            await SetRerSetting(RobloxApiKeyKey, key);
+        }
+        return await GetRobloxImportSettings();
+    }
+
+    [HttpPost("roblox-import/item"), StaffFilter(Access.CreateAssetCopiedFromRoblox)]
+    public async Task<dynamic> ImportOwnRobloxItem([Required, FromBody] ImportOwnRobloxItemRequest request)
+    {
+        var idMatch = Regex.Match(request.item ?? "", @"(?:/(?:catalog|library|item|marketplace/asset|asset)/|[?&]id=|^\s*)(\d{1,19})");
+        if (!idMatch.Success || !long.TryParse(idMatch.Groups[1].Value, out var robloxId) || robloxId <= 0)
+            throw new StaffException("Paste the item's Roblox link (like https://www.roblox.com/catalog/123/Name) or its id.");
+        await CheckPricingPermissions(request.price, false);
+
+        var creators = ParseRobloxCreators(await GetRerSetting(RobloxCreatorsKey));
+        if (creators.Count == 0)
+            throw new StaffException("No Roblox creator is set yet. The site owner sets theirs at the top of this page.");
+        var apiKey = await GetRerSetting(RobloxApiKeyKey);
+
+        if (!request.force)
+        {
+            try
+            {
+                var existing = await services.assets.GetAssetIdFromRobloxAssetId(robloxId);
+                throw new StaffException($"This item was already brought over: AssetID={existing}. Tick \"Make it again\" to make another copy.");
+            }
+            catch (RecordNotFoundException)
+            {
+                // not brought over yet
+            }
+        }
+
+        Roblox.Libraries.RobloxApi.RobloxAssetDetails details;
+        try
+        {
+            details = await services.robloxApi.GetAssetDetails(robloxId);
+        }
+        catch (Roblox.Libraries.RobloxApi.RobloxDownloadException e)
+        {
+            throw new StaffException(e.Message);
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
+        {
+            throw new StaffException("This server couldn't reach Roblox. Try again in a minute.");
+        }
+        var creatorType = (details.Creator!.CreatorType ?? "").ToLowerInvariant();
+        if (!creators.Contains((creatorType, details.Creator.CreatorTargetId)))
+            throw new StaffException($"This item was made by {details.Creator.Name} ({creatorType}:{details.Creator.CreatorTargetId}), " +
+                                     "not by a Roblox creator set on this page. Only your own Roblox items can be copied.");
+
+        var type = (Type)details.AssetTypeId;
+        var isClothing = type is Type.Shirt or Type.Pants or Type.TeeShirt;
+        if (!isClothing && !Roblox.Services.RerAccessory.IsAccessory(type))
+            throw new StaffException("Only accessories (hats, hair and the like), shirts, pants and t-shirts can be copied. This item is a " + type + ".");
+        var name = string.IsNullOrWhiteSpace(details.Name) ? "Roblox item " + robloxId : details.Name.Trim();
+        if (name.Length > 100) name = name.Substring(0, 100);
+        var description = details.Description ?? "";
+        if (description.Length > 1000) description = description.Substring(0, 1000);
+
+        await CopyItemFloodCheck();
+        Task<byte[]> Download(long id, int maxBytes) => services.robloxApi.DownloadAsset(id, apiKey, maxBytes);
+        CreateResponse asset;
+        try
+        {
+            var model = await Download(robloxId, 4 * 1024 * 1024);
+            if (isClothing)
+            {
+                var templateId = Roblox.Services.RobloxItemConverter.ClothingTemplateId(model);
+                var picture = new MemoryStream(await Download(templateId, 8 * 1024 * 1024));
+                if (await services.assets.ValidateClothing(picture, type) == null)
+                    throw new StaffException(type == Type.TeeShirt
+                        ? "The t-shirt's picture isn't a PNG or JPEG of at most 2048 x 2048."
+                        : "The clothing's template isn't a 585 x 559 PNG or JPEG.");
+                picture.Position = 0;
+                var texture = await services.assets.CreateAsset(name, $"{type} Image", 1, CreatorType.User, 1, picture, Type.Image,
+                    Genre.All, ModerationStatus.ReviewApproved, DateTime.UtcNow, DateTime.UtcNow);
+                asset = await services.assets.CreateAsset(name, description, 1, CreatorType.User, 1, null, type, Genre.All,
+                    ModerationStatus.ReviewApproved, DateTime.UtcNow, DateTime.UtcNow, robloxId, false, texture.assetId);
+            }
+            else
+            {
+                var glb = await Roblox.Services.RobloxItemConverter.AccessoryToGlb(model, id => Download(id, 16 * 1024 * 1024));
+                var file = new MemoryStream(glb);
+                await CheckRerItemFile(file, type);
+                asset = await services.assets.CreateAsset(name, description, 1, CreatorType.User, 1, file, type, Genre.All,
+                    ModerationStatus.ReviewApproved, DateTime.UtcNow, DateTime.UtcNow, robloxId);
+            }
+        }
+        catch (Roblox.Libraries.RobloxApi.RobloxDownloadException e)
+        {
+            throw new StaffException(e.Message);
+        }
+        catch (Roblox.Services.RerAccessory.BadModelException e)
+        {
+            throw new StaffException(e.Message);
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
+        {
+            throw new StaffException("Downloading the item from Roblox failed. Try again in a minute.");
+        }
+
+        await services.assets.SetItemPrice(asset.assetId, request.price, request.priceTickets);
+        await services.assets.UpdateAssetMarketInfo(asset.assetId, request.isForSale, false, false, null, null);
+        await db.ExecuteAsync("INSERT INTO moderation_migrate_asset(asset_id, roblox_asset_id, actor_id) VALUES (@assetId, @robloxAssetId, @actorId)",
+            new { assetId = asset.assetId, robloxAssetId = robloxId, actorId = safeUserSession.userId });
+        return new { assetId = asset.assetId, name, type = type.ToString() };
+    }
+
     [HttpPost("asset/create"), StaffFilter(Access.CreateAsset)]
     public async Task<dynamic> CreateAsset([Required, FromForm] CreateAssetRequest request)
     {
         if (request.isLimitedUnique) request.isLimited = true;
         if (!Enum.IsDefined(request.assetTypeId))
             throw new StaffException("Bad assetTypeId");
+        await CheckPricingPermissions(request.price, request.isLimited);
         var isPackage = request.assetTypeId == Type.Package;
         var disableRender = isPackage;
         IEnumerable<long>? packageAssetIds = null;
@@ -2058,6 +2238,7 @@ Thank you for your understanding,
         if (request.rbxm != null)
         {
             var fileData = request.rbxm.OpenReadStream();
+            await CheckRerItemFile(fileData, request.assetTypeId);
             // TODO: we should probably be validating audio and image uploads...
             if (request.assetTypeId != Type.Audio && request.assetTypeId != Type.Image)
             {
@@ -2069,7 +2250,7 @@ Thank you for your understanding,
             file = fileData;
         }
 
-        var assetDetails = await services.assets.CreateAsset(request.name, request.description, 1,
+        var assetDetails = await services.assets.CreateAsset(request.name, request.description ?? "", 1,
             CreatorType.User, 1, file, request.assetTypeId, request.genre, ModerationStatus.ReviewApproved,
             DateTime.UtcNow, DateTime.UtcNow, request.robloxAssetId, disableRender);
         if (request.assetTypeId == Type.Package)
@@ -2084,11 +2265,38 @@ Thank you for your understanding,
             services.assets.RenderAsset(assetDetails.assetId, request.assetTypeId);
         }
         // add market data
-        await services.assets.SetItemPrice(assetDetails.assetId, request.price, null);
+        await services.assets.SetItemPrice(assetDetails.assetId, request.price, request.priceTickets);
         await services.assets.UpdateAssetMarketInfo(assetDetails.assetId, request.isForSale, request.isLimited,
             request.isLimitedUnique, request.maxCopies, request.offsaleDeadline);
         // return
         return assetDetails;
+    }
+
+    /// <summary>Rebux prices and limited items are for the owner and staff given those permissions.</summary>
+    private async Task CheckPricingPermissions(int? priceRobux, bool isLimited)
+    {
+        if (StaffFilter.IsOwner(safeUserSession.userId)) return;
+        var permissions = (await services.users.GetStaffPermissions(safeUserSession.userId)).Select(c => c.permission).ToArray();
+        if (priceRobux is > 0 && !permissions.Contains(Access.SetRobuxPrice))
+            throw new StaffException("You do not have permission to price items in Rebux");
+        if (isLimited && !permissions.Contains(Access.MakeItemLimited))
+            throw new StaffException("You do not have permission to make limited items");
+    }
+
+    /// <summary>
+    /// RE:R items: accessories must be RE:R 3D models (.glb), and gear does not exist in RE:R games yet. Gives the
+    /// reason a file is refused; leaves the stream at its start.
+    /// </summary>
+    private static async Task CheckRerItemFile(Stream file, Type assetType)
+    {
+        if (assetType == Type.Gear)
+            throw new StaffException("RE:R games have no gear yet, so gear items can't be made.");
+        if (Roblox.Services.RerAccessory.IsAccessory(assetType))
+        {
+            var problem = await Roblox.Services.AssetsService.CheckAccessoryFile(file);
+            if (problem != null) throw new StaffException(problem);
+        }
+        file.Position = 0;
     }
 
     [HttpPost("asset/create/clothing"), StaffFilter(Access.CreateClothingAsset)]
@@ -2096,6 +2304,7 @@ Thank you for your understanding,
     {
         if (request.file == null)
             throw new StaffException("No file specified");
+        await CheckPricingPermissions(request.price, false);
         
         var buf = request.file.OpenReadStream();
         var ok = await services.assets.ValidateClothing(buf, request.assetTypeId);
@@ -2109,7 +2318,7 @@ Thank you for your understanding,
             null, request.assetTypeId, request.genre, ModerationStatus.ReviewApproved, DateTime.UtcNow,
             DateTime.UtcNow, request.robloxAssetId, false, texture.assetId);
         // add market data
-        await services.assets.SetItemPrice(asset.assetId, request.price, null);
+        await services.assets.SetItemPrice(asset.assetId, request.price, request.priceTickets);
         await services.assets.UpdateAssetMarketInfo(asset.assetId, request.isForSale, false, false,
             null, null);
         return asset;
@@ -2151,7 +2360,12 @@ Thank you for your understanding,
 
         if (canUpload == false) throw new StaffException("Not authorized to modify this item");
         if (info.assetType == Type.Package) throw new StaffException("Cannot create an asset version for this type");
-        var result = await services.assets.CreateAssetVersion(request.assetId, 1, request.rbxm.OpenReadStream());
+        var upload = request.rbxm.OpenReadStream();
+        await CheckRerItemFile(upload, info.assetType);
+        if (info.assetType == Type.Place && !await services.assets.ValidateAssetFile(upload, info.assetType))
+            throw new StaffException("This is not an RE:R place file. Save places from the RE:R app's builder.");
+        upload.Position = 0;
+        var result = await services.assets.CreateAssetVersion(request.assetId, 1, upload);
         services.assets.RenderAsset(request.assetId, info.assetType);
         return result;
     }
@@ -2178,6 +2392,172 @@ Thank you for your understanding,
     public async Task DisableFlag(string featureFlag)
     {
         await FeatureFlags.DisableFlag(Enum.Parse<FeatureFlag>(featureFlag));
+    }
+
+    // ---------------------------------------------------------------------------------------------------------
+    // Retro Economy: Redux - event Robux. Robux are never handed out automatically; this is the only way they
+    // enter the economy. Every grant is logged per recipient in event_robux_grant.
+    // ---------------------------------------------------------------------------------------------------------
+
+    private async Task<long[]> ResolveEventRobuxRecipients(EventRobuxGrantRequest request)
+    {
+        switch (request.target)
+        {
+            case EventRobuxTarget.Users:
+            {
+                var ids = new HashSet<long>(request.userIds ?? new List<long>());
+                foreach (var name in (request.usernames ?? new List<string>()).Select(c => c.Trim()).Where(c => c.Length > 0).Distinct())
+                {
+                    try
+                    {
+                        ids.Add(await services.users.GetUserIdFromUsername(name));
+                    }
+                    catch (RecordNotFoundException)
+                    {
+                        throw new StaffException("No user named \"" + name + "\"");
+                    }
+                }
+                return ids.ToArray();
+            }
+            case EventRobuxTarget.InGame:
+                return (await db.QueryAsync<long>(
+                    "SELECT DISTINCT user_id FROM asset_server_player WHERE (:place_id::bigint IS NULL OR asset_id = :place_id::bigint)",
+                    new { place_id = request.placeId })).ToArray();
+            case EventRobuxTarget.OnlineRecently:
+            {
+                var minutes = request.onlineWithinMinutes ?? 0;
+                if (minutes is < 1 or > 1440)
+                    throw new StaffException("onlineWithinMinutes must be between 1 and 1440");
+                return (await db.QueryAsync<long>(
+                    "SELECT id FROM \"user\" WHERE online_at >= :t AND status = :status",
+                    new { t = DateTime.UtcNow.Subtract(TimeSpan.FromMinutes(minutes)), status = AccountStatus.Ok })).ToArray();
+            }
+            default:
+                throw new StaffException("Unknown target");
+        }
+    }
+
+    /// <summary>
+    /// Dry run: who would receive Robux, without paying anyone.
+    /// </summary>
+    [HttpPost("events/grant-robux/preview"), StaffFilter(Access.GrantEventRobux)]
+    public async Task<dynamic> PreviewEventRobuxGrant([Required, FromBody] EventRobuxGrantRequest request)
+    {
+        var ids = await ResolveEventRobuxRecipients(request);
+        var sample = ids.Length == 0
+            ? Enumerable.Empty<dynamic>()
+            : await db.QueryAsync("SELECT id as \"userId\", username FROM \"user\" WHERE id = ANY(:ids) ORDER BY username LIMIT 50", new { ids });
+        return new
+        {
+            recipientCount = ids.Length,
+            maxRecipients = Roblox.Configuration.Economy.EventRobuxMaxRecipients,
+            maxAmount = Roblox.Configuration.Economy.EventRobuxMaxAmount,
+            totalRobux = ids.Length * Math.Max(0, request.amount),
+            sample,
+        };
+    }
+
+    [HttpPost("events/grant-robux"), StaffFilter(Access.GrantEventRobux)]
+    public async Task<EventRobuxGrantResult> GrantEventRobux([Required, FromBody] EventRobuxGrantRequest request)
+    {
+        // Bulk grants need a short cooldown so a double click can't pay everyone twice.
+        if (!await services.cooldown.TryCooldownCheck("AdminEventRobuxGrant:v1:" + safeUserSession.userId, TimeSpan.FromSeconds(10)))
+            throw new StaffException("Please wait a few seconds between event grants");
+
+        var ids = await ResolveEventRobuxRecipients(request);
+        if (ids.Length == 0)
+            throw new StaffException("No recipients matched");
+        try
+        {
+            var result = await services.economy.GrantEventRobux(ids, request.amount, request.eventName ?? "",
+                request.reason ?? "", safeUserSession.userId);
+            Writer.Info(LogGroup.AdminApi, "user {0} granted {1} event Rebux each to {2} users (event: {3}, batch {4})",
+                safeUserSession.userId, request.amount, result.userIds.Count(), request.eventName, result.batchId);
+            return result;
+        }
+        catch (ArgumentException e)
+        {
+            throw new StaffException(e.Message);
+        }
+    }
+
+    [HttpGet("events/grant-robux/log"), StaffFilter(Access.GrantEventRobux)]
+    public async Task<IEnumerable<EventRobuxGrantLogEntry>> GetEventRobuxGrantLog(int limit = 50, int offset = 0)
+    {
+        if (limit is < 1 or > 100) limit = 50;
+        if (offset < 0) offset = 0;
+        return await services.economy.GetEventRobuxGrantLog(limit, offset);
+    }
+
+    [HttpGet("events/grant-robux/log/{batchId:guid}"), StaffFilter(Access.GrantEventRobux)]
+    public async Task<dynamic> GetEventRobuxGrantBatch(Guid batchId)
+    {
+        return await db.QueryAsync(
+            "SELECT g.user_id as \"userId\", u.username, g.amount, g.created_at as \"createdAt\" FROM event_robux_grant g LEFT JOIN \"user\" u ON u.id = g.user_id WHERE g.batch_id = :batch_id ORDER BY u.username",
+            new { batch_id = batchId });
+    }
+
+    // ----- RE:R moderation review queue -----
+
+    [HttpGet("moderation/flags"), StaffFilter(Access.ReviewModerationFlags)]
+    public async Task<IEnumerable<ModerationFlagEntry>> GetModerationFlags(ModerationFlagStatus? status = ModerationFlagStatus.Pending,
+        long? userId = null, int limit = 50, int offset = 0)
+    {
+        return await services.moderation.GetFlags(status, userId, offset, limit);
+    }
+
+    [HttpPost("moderation/flags/{flagId:long}/review"), StaffFilter(Access.ReviewModerationFlags)]
+    public async Task ReviewModerationFlag(long flagId, [Required, FromBody] ReviewModerationFlagRequest request)
+    {
+        await services.moderation.ReviewFlag(flagId, userSession.userId, request.status, request.note);
+    }
+
+    [HttpPost("moderation/filter/test"), StaffFilter(Access.ReviewModerationFlags)]
+    public dynamic TestTextFilter([Required, FromBody] TestTextFilterRequest request)
+    {
+        var text = TextFilter.Check(request.text);
+        var identifier = TextFilter.Check(request.text, TextFilterMode.Identifier);
+        return new
+        {
+            text = new { allowed = text.IsAllowed, category = text.Category.ToString(), matched = text.MatchedTerm },
+            username = new { allowed = identifier.IsAllowed, category = identifier.Category.ToString(), matched = identifier.MatchedTerm },
+            censored = TextFilter.Censor(request.text),
+        };
+    }
+
+    [HttpPost("moderation/filter/reload"), StaffFilter(Access.ReviewModerationFlags)]
+    public dynamic ReloadTextFilter()
+    {
+        try
+        {
+            TextFilter.ConfigureFromFile(Roblox.Configuration.TextFilterListPath);
+        }
+        catch (Exception e)
+        {
+            // The previous list stays active if the file is broken.
+            throw new StaffException("Could not reload the filter list (the old list is still active): " + e.Message);
+        }
+        return new { terms = TextFilter.TermCount };
+    }
+
+    // ----- RE:R ban appeals -----
+
+    [HttpGet("appeals"), StaffFilter(Access.ManageAppeals)]
+    public async Task<IEnumerable<BanAppealEntry>> GetBanAppeals(BanAppealStatus? status = BanAppealStatus.Pending, int limit = 50, int offset = 0)
+    {
+        return await services.moderation.GetAppeals(status, offset, limit);
+    }
+
+    [HttpPost("appeals/{appealId:long}/review"), StaffFilter(Access.ManageAppeals)]
+    public async Task ReviewBanAppeal(long appealId, [Required, FromBody] ReviewBanAppealRequest request)
+    {
+        var userId = await db.QuerySingleOrDefaultAsync<long?>("SELECT user_id FROM user_ban_appeal WHERE id = :id", new { id = appealId });
+        if (userId == null)
+            throw new StaffException("Appeal not found");
+        // Same rule as manual bans: only the owner can act on a staff member's appeal.
+        if (await IsStaff(userId.Value) && !StaffFilter.IsOwner(userSession.userId))
+            throw new StaffException("Only the owner can review appeals from staff accounts.");
+        await services.moderation.ReviewAppeal(appealId, userSession.userId, request.accept, request.response);
     }
 
     [HttpGet("players/in-game"), StaffFilter(Access.GetUsersInGame)]
@@ -2479,7 +2859,8 @@ Thank you for your understanding,
             sortColumn = allowedGroupSortColumns[0];
         }
 
-        if (sortOrder is not "asc" or "desc")
+        // Note the parentheses: `is not "asc" or "desc"` parses as `(is not "asc") or "desc"` and rejected "desc".
+        if (sortOrder is not ("asc" or "desc"))
         {
             sortOrder = "asc";
         }

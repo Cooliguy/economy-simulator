@@ -56,7 +56,9 @@ public class Signup : RobloxPageModel
             invite = await services.users.GetInviteById(inviteId);
             if (invite == null)
                 return;
-            inviterUsername = (await services.users.GetUserById(invite.authorId)).username;
+            // Invites made by the host's setup tool (app.js owner-invite) have no author.
+            if (invite.authorId > 0)
+                inviterUsername = (await services.users.GetUserById(invite.authorId)).username;
             if (invite.userId != null)
             {
                 errorMessage = "This invite has already been used.";
@@ -167,9 +169,9 @@ public class Signup : RobloxPageModel
                 errorMessage = InvalidIdMessage;
                 return new PageResult();
             }
-            // confirm author wasn't banned
-            var authorInfo = await services.users.GetUserById(invite.authorId);
-            if (authorInfo.accountStatus != AccountStatus.Ok)
+            // confirm author wasn't banned. Invites made by the host's setup tool (app.js owner-invite) have no author.
+            var authorInfo = invite.authorId > 0 ? await services.users.GetUserById(invite.authorId) : null;
+            if (authorInfo != null && authorInfo.accountStatus != AccountStatus.Ok)
             {
                 Writer.Info(LogGroup.SignUp, "Inviter was deleted or banned");
                 errorMessage = InvalidIdMessage;

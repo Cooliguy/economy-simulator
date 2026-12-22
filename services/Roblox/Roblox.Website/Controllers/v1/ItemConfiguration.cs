@@ -5,6 +5,8 @@ using Roblox.Exceptions;
 using Roblox.Models;
 using Roblox.Models.Assets;
 using Roblox.Services.Exceptions;
+using Roblox.Models.Staff;
+using Roblox.Website.Filters;
 using Roblox.Website.WebsiteModels.Catalog;
 using Type = Roblox.Models.Assets.Type;
 
@@ -57,11 +59,36 @@ public class ItemConfigurationV1 : ControllerBase
         return;
     }
 
+    /// <summary>
+    /// Asset types a creator may put on sale. Creator (UGC) items are priced in Tix; a Robux price needs the
+    /// owner or the <see cref="Access.SetRobuxPrice"/> permission, and limiteds can only be made from the admin panel.
+    /// </summary>
     private readonly Models.Assets.Type[] sellableAssetTypes = {
         Type.Shirt,
         Type.Pants,
         Type.TeeShirt,
+        Type.Face,
+        Type.GamePass,
+        Type.Hat,
+        Type.HairAccessory,
+        Type.FaceAccessory,
+        Type.NeckAccessory,
+        Type.ShoulderAccessory,
+        Type.FrontAccessory,
+        Type.BackAccessory,
+        Type.WaistAccessory,
     };
+
+    /// <summary>
+    /// Robux are a prestige currency in Retro Economy: Redux. Only the owner and staff holding
+    /// <see cref="Access.SetRobuxPrice"/> may sell anything for Robux.
+    /// </summary>
+    public static async Task<bool> CanSetRobuxPrice(long userId)
+    {
+        if (StaffFilter.IsOwner(userId))
+            return true;
+        return (await StaffFilter.GetPermissions(userId)).Contains(Access.SetRobuxPrice);
+    }
 
     private readonly Type[] freeAssetTypes =
     {
@@ -80,7 +107,7 @@ public class ItemConfigurationV1 : ControllerBase
         
         if (request.priceInRobux != 0 && (request.priceInRobux is > 1000000 or < 2))
         {
-            throw new BadRequestException(0, "Bad robux price");
+            throw new BadRequestException(0, "Bad Rebux price");
         }
 
         if (request.priceInTickets is 0)
@@ -93,6 +120,9 @@ public class ItemConfigurationV1 : ControllerBase
             throw new BadRequestException(0, "Bad ticket price");
         }
         
+        if (request.priceInRobux is > 0 && !await CanSetRobuxPrice(safeUserSession.userId))
+            throw new BadRequestException(0, "Rebux prices are reserved for official and event items. Please price your item in Tix.");
+
         var details = await services.assets.GetAssetCatalogInfo(assetId);
         if (!sellableAssetTypes.Contains(details.assetType))
         {

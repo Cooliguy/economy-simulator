@@ -6,6 +6,15 @@ import * as models from './models';
 import * as HTTPExceptions from 'ts-httpexceptions';
 import * as WSLib from 'ws';
 import {getUploadCallbacks} from './rendering';
+import { createHash, timingSafeEqual } from 'crypto';
+
+// Constant-time comparison; fails closed on anything that isn't a non-empty string.
+const safeEquals = (provided: unknown, expected: string): boolean => {
+	if (typeof provided !== 'string' || provided.length === 0 || !expected) return false;
+	const a = createHash('sha256').update(provided).digest();
+	const b = createHash('sha256').update(expected).digest();
+	return timingSafeEqual(a, b);
+};
 
 // WS - used for rendering
 const ws = new WSLib.Server({
@@ -22,7 +31,7 @@ app.use((req, res, next) => {
 		console.log('[info] skip auth for thumbnailer');
 		return next();
 	}
-	if (req.headers['roblox-server-authorization'] !== conf.authorization) {
+	if (!safeEquals(req.headers['roblox-server-authorization'], conf.authorization)) {
 		console.error('bad auth')
 		return res.status(500).send('Internal server error').end();
 	}
@@ -32,8 +41,11 @@ app.use((req, res, next) => {
 app.post('/api/public-method', (req, res, next) => {
 	const b = req.body;
 	console.log('[' + req.method + '] ' + req.url + ' - ' + b.method);
+	// Only dispatch to methods declared on CommandHandler itself (never constructor or Object.prototype members).
+	const proto = Object.getPrototypeOf(handle);
+	const isOwnMethod = typeof b?.method === 'string' && b.method !== 'constructor' && Object.prototype.hasOwnProperty.call(proto, b.method);
 	// @ts-ignore
-	const f = handle[b.method];
+	const f = isOwnMethod ? handle[b.method] : undefined;
 	if (typeof f === 'function') {
 		const c = f.apply(handle, b.arguments);
 		if (typeof c === 'object' && c.then) {
@@ -56,7 +68,7 @@ app.post('/api/upload-thumbnail-v1', (req, res, next) => {
 	try {
 		if (req.body) {
 			const js = JSON.parse(req.body);
-			if (js['accessKey'] === conf.authorization) {
+			if (safeEquals(js['accessKey'], conf.authorization)) {
 				const key = js['jobId'];
 				const callbacks = getUploadCallbacks()[key];
 				handle.removeFromRunningJobs(key);
@@ -73,7 +85,7 @@ app.post('/api/upload-thumbnail-v1', (req, res, next) => {
 					console.error('[warning] no job id callback for', key);
 				}
 			} else {
-				console.log('bad key', js);
+				console.log('bad key for thumbnail upload');
 			}
 		}
 	} catch (e) {
@@ -148,7 +160,7 @@ ws.on('connection', (c, req) => {
 		console.log('[info] closing bad conn due to no key');
 		return c.close();
 	}
-	if (key !== conf.authorization) {
+	if (!safeEquals(key, conf.authorization)) {
 		console.log('[info] closing bad conn due to non-matching key');
 		return c.close();
 	}

@@ -46,6 +46,8 @@ public class DevelopControllerV1 : ControllerBase
     public async Task UpdateAsset(long assetId, [Required, FromBody] UpdateAssetRequest request)
     {
         await services.assets.ValidatePermissions(assetId, safeUserSession.userId);
+        await services.moderation.EnsureAllowed(request.name, "The name", safeUserSession.userId);
+        await services.moderation.EnsureAllowed(request.description, "The description", safeUserSession.userId);
 
         await services.assets.UpdateAsset(assetId, request.description, request.name, request.genres.First(),
             request.isCopyingAllowed, request.enableComments);

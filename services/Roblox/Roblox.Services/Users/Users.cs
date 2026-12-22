@@ -157,7 +157,7 @@ public class UsersService : ServiceBase, IService
             throw new AccountLastOnlineTooRecentlyException();
         }
         var newUsername = "[ Account Deleted (" + userId + ") ]";
-        var transferId = await GetUserIdFromUsername("BadDecisions");
+        var transferId = await GetHoldingUserId();
         await InTransaction(async _ =>
         {
             // Delete user
@@ -221,6 +221,22 @@ public class UsersService : ServiceBase, IService
             // todo: should we delete transaction? not the entire data, but like clear the user_id or something?
             return 0;
         });
+    }
+
+    /// <summary>
+    /// The account that keeps items taken away from players (the original site's "BadDecisions"). RE:R sites
+    /// don't have one, so then it is 0: the item is kept by nobody (the row and its history stay).
+    /// </summary>
+    public async Task<long> GetHoldingUserId()
+    {
+        try
+        {
+            return await GetUserIdFromUsername("BadDecisions");
+        }
+        catch (RecordNotFoundException)
+        {
+            return 0;
+        }
     }
 
     public async Task<long> GetUserIdFromUsername(string username)
@@ -309,17 +325,11 @@ public class UsersService : ServiceBase, IService
             if (normalizedName[i-1] == ' ' && normalizedName[i] == ' ') return false;
         }
 
-        // world filter, removing spaces and other words
-        var lowerName = string.Join("", nameToCheck.ToLower().Split(" "));
-        if (lowerName.Contains("nigg") || lowerName.Contains("n1gg") || lowerName.Contains("niigg") || lowerName.Contains("n11gg"))
+        // RE:R text filter (Roblox.Libraries/Json/text-filter.json), in identifier mode: usernames have no word
+        // boundaries, so slurs and longer profanity are matched anywhere, including leetspeak and look-alike letters.
+        if (!Roblox.Libraries.Moderation.TextFilter.Check(nameToCheck, Roblox.Libraries.Moderation.TextFilterMode.Identifier).IsAllowed)
             return false;
-        if (lowerName.Contains("porn") || lowerName.Contains("p0rn"))
-            return false;
-        if (lowerName.Contains("kike") || lowerName.Contains("goy"))
-            return false;
-        if (lowerName.Contains("tranny") || lowerName.Contains("fag") || lowerName.Contains("goblina") || lowerName.Contains("dyke") || lowerName.Contains("dick") || lowerName.Contains("cock") || lowerName.Contains("c0ck") || lowerName.Contains("d1ck") || lowerName.Contains("hitler") || lowerName.Contains("hitier"))
-            return false;
-        
+
         // mod blocked
         var blocked = await IsBadUsername(nameToCheck);
         if (blocked)
@@ -351,25 +361,29 @@ public class UsersService : ServiceBase, IService
     /// <param name="userId">The userId to update</param>
     /// <param name="newUsername">The players new username</param>
     /// <param name="oldUsername">The players previous username</param>
-    /// <exception cref="NotEnoughRobuxForPurchaseException">User does not have enough Robux to purchase a username change</exception>
+    /// <exception cref="NotEnoughTixForPurchaseException">User does not have enough Tix to purchase a username change</exception>
     public async Task ChangeUsername(long userId, string newUsername, string oldUsername)
     {
+        // Retro Economy: Redux - everyday fees are paid in Tix, Robux are reserved for events.
+        var cost = Configuration.Economy.UsernameChangeTixCost;
+        await using var economyLock = await AcquireEconomyLock(userId);
         await InTransaction(async _ =>
         {
             using var ec = ServiceProvider.GetOrCreate<EconomyService>(this);
             var balance = await ec.GetUserBalance(userId);
-            if (balance.robux < 1000)
-                throw new NotEnoughRobuxForPurchaseException();
+            if (balance.tickets < cost)
+                throw new NotEnoughTixForPurchaseException();
 
             // subtract from balance
-            await ec.DecrementCurrency(userId, CurrencyType.Robux, 1000);
+            if (cost > 0)
+                await ec.DecrementCurrency(CreatorType.User, userId, CurrencyType.Tickets, cost);
 
             // trans
             await InsertAsync("user_transaction", new
             {
                 type = PurchaseType.Purchase,
-                currency_type = 1,
-                amount = 1000,
+                currency_type = CurrencyType.Tickets,
+                amount = cost,
                 // details
                 old_username = oldUsername,
                 new_username = newUsername,
@@ -434,7 +448,7 @@ public class UsersService : ServiceBase, IService
         
         var res = await db.QuerySingleOrDefaultAsync<UserInfo>("SELECT id as userId, username, status as accountStatus, created_at as created, description FROM \"user\" WHERE id = :id", new { id = userId });
         if (res == null) throw new RecordNotFoundException();
-        if (userId == 12)
+        if (Configuration.OwnerUserId != 0 && userId == Configuration.OwnerUserId)
         {
             res.isAdmin = true;
             res.isModerator = true;
@@ -553,6 +567,16 @@ public class UsersService : ServiceBase, IService
         {
             s.Remove(userId);
         }
+    }
+
+    /// <summary>
+    /// Drop the cached account info for a user, so a ban/unban/status change applies on their next request
+    /// instead of after the cache's 30 second TTL.
+    /// </summary>
+    public static void InvalidateUserInfo(long userId)
+    {
+        using var s = ServiceProvider.GetOrCreate<GetUserByIdCache>();
+        s.Remove(userId);
     }
 
     private static string redisKeyPrefix = "sess:v1:";
@@ -971,6 +995,10 @@ public class UsersService : ServiceBase, IService
                     password = hasher.Hash(password),
                     id = userId,
                 });
+                // Keep the id sequence ahead of explicitly chosen ids, otherwise the next normal signup
+                // would get the same id and fail with a duplicate key error.
+                await db.ExecuteAsync(
+                    "SELECT setval(pg_get_serial_sequence('\"user\"', 'id'), GREATEST((SELECT MAX(id) FROM \"user\"), 1))");
             }
             else
             {
@@ -992,23 +1020,27 @@ public class UsersService : ServiceBase, IService
                 inventory_privacy = InventoryPrivacy.AllUsers,
                 trade_privacy = GeneralPrivacy.All,
             });
-            // Balance
+            // Balance. Retro Economy: Redux - new accounts get a Tix welcome bonus; Rebux only come from staff/events.
+            var signupTix = Configuration.Economy.SignupTix;
             await InsertAsync("user_economy", "user_id", new
             {
                 user_id = userId,
-                balance_tickets = 0,
-                balance_robux = 100,
+                balance_tickets = signupTix,
+                balance_robux = 0,
             });
 
             // First transaction
-            await InsertAsync("user_transaction", new
+            if (signupTix > 0)
             {
-                amount = 100,
-                type = PurchaseType.BuildersClubStipend,
-                currency_type = 1,
-                user_id_one = userId,
-                user_id_two = 1,
-            });
+                await InsertAsync("user_transaction", new
+                {
+                    amount = signupTix,
+                    type = PurchaseType.BuildersClubStipend,
+                    currency_type = CurrencyType.Tickets,
+                    user_id_one = userId,
+                    user_id_two = 1,
+                });
+            }
 
             // Default avatar
             await InsertAsync("user_avatar", "user_id", new
@@ -1035,10 +1067,23 @@ public class UsersService : ServiceBase, IService
                 userId = userId,
             };
         });
-        // Render outside transaction to prevent deadlock/unnecessary locks
+        // Render outside transaction to prevent deadlock/unnecessary locks.
+        // Done in the background: rendering needs the game server, and while it is down the render call waits
+        // until it comes back, which used to leave sign-up hanging. The thumbnail repair job retries failed renders.
 #if !DEBUG
-        using var av = ServiceProvider.GetOrCreate<AvatarService>();
-        await av.RedrawAvatar(result.userId, Roblox.Configuration.SignupAvatarAssetIds);
+        var newUserId = result.userId;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                using var av = ServiceProvider.GetOrCreate<AvatarService>();
+                await av.RedrawAvatar(newUserId, Roblox.Configuration.SignupAvatarAssetIds);
+            }
+            catch (Exception e)
+            {
+                Roblox.Logging.Writer.Info(Roblox.Logging.LogGroup.SignUp, "Could not draw avatar for new user {0}: {1}", newUserId, e.Message);
+            }
+        });
 #endif
         return result;
     }
@@ -1106,7 +1151,7 @@ public class UsersService : ServiceBase, IService
     public async Task SetPriceOfUserAsset(long userAssetId, long userId, long newPrice)
     {
         if (newPrice < 1 && newPrice != 0)
-            throw new ArgumentException("Price must be at least 1 Robux or 0");
+            throw new ArgumentException("Price must be at least 1 Rebux or 0");
 
         await InTransaction(async _ =>
         {
@@ -1260,7 +1305,8 @@ public class UsersService : ServiceBase, IService
 
         var didBuyerJoinFromSeller = sellerInvite?.authorId == buyerUserId;
         var didSellerJoinFromBuyer = buyerInvite?.authorId == sellerId;
-        var usersInvitedBySamePerson = sellerInvite != null && buyerInvite != null && sellerInvite.authorId == buyerInvite.authorId;
+        // authorId 0 = invite made by the host (app.js owner-invite), not by a person, so it links nobody.
+        var usersInvitedBySamePerson = sellerInvite != null && buyerInvite != null && sellerInvite.authorId > 0 && sellerInvite.authorId == buyerInvite.authorId;
         var didAnyUserJoinFromInviteByRelatedParty = 
             didBuyerJoinFromSeller || 
             didSellerJoinFromBuyer || 
@@ -1340,7 +1386,7 @@ public class UsersService : ServiceBase, IService
     private async Task BeforePurchase(long userIdBuyer, long assetId)
     {
         // the purpose of this function is so i can be a mini version of zlib.
-        const long ownerUserId = 12; // todo: get from appsettings
+        var ownerUserId = Roblox.Configuration.OwnerUserId;
         if (userIdBuyer == ownerUserId) return;
 #if RELEASE
         using var assetService = ServiceProvider.GetOrCreate<AssetsService>(this);
@@ -1545,7 +1591,7 @@ public class UsersService : ServiceBase, IService
     private async Task BeforeResalePurchase(long userIdBuyer, long userAssetId)
     {
         // the purpose of this function is so i can be a snipe botter without ddosing my own site >:D
-        const long ownerUserId = 12; // todo: get from appsettings
+        var ownerUserId = Roblox.Configuration.OwnerUserId;
         if (userIdBuyer == ownerUserId) return;
         var data = await GetUserAssetById(userAssetId);
         if (data.userId != ownerUserId && data.price <= 10)
@@ -1727,24 +1773,27 @@ public class UsersService : ServiceBase, IService
         return results;
     }
 
+    /// <summary>
+    /// Grant the once-per-day Tix login reward (Retro Economy: Redux). Robux are never granted automatically;
+    /// they only come from staff event grants (see <see cref="EconomyService.GrantEventRobux"/>).
+    /// </summary>
     public async Task EarnDailyTickets(long userId)
     {
-        // todo: config: daily tickets and timespan should be configurable via appsettings
-        var dailyTickets = 10;
+        var dailyTickets = Configuration.Economy.DailyTix;
+        if (dailyTickets <= 0)
+            return;
         var stipendTimespan = TimeSpan.FromDays(1);
 
-        // redis is faster than opening a transaction on every page visit, so we need to check that first
+        // redis is faster than opening a transaction on every page visit, so we need to check that first.
+        // The key is only set after a successful payout, so "exists" means "already paid in this window".
         var redisKey = "dailytickets:v1:" + userId;
-        if ((await redis.StringGetAsync(redisKey)) == null)
-        {
-            // User already got daily robux in the past timespan, so do nothing
+        if ((await redis.StringGetAsync(redisKey)) != null)
             return;
-        }
         
         // WEB-36
         var l = "TicketsStipendLockV1:" + userId;
-        await using var robuxLock = await Cache.redLock.CreateLockAsync(l, TimeSpan.FromSeconds(5));
-        if (!robuxLock.IsAcquired) return;
+        await using var tixLock = await Cache.redLock.CreateLockAsync(l, TimeSpan.FromSeconds(5));
+        if (!tixLock.IsAcquired) return;
 
         await InTransaction(async trx =>
         {
@@ -1761,79 +1810,18 @@ public class UsersService : ServiceBase, IService
             {
                 // increment balance, create transaction
                 using var ec = ServiceProvider.GetOrCreate<EconomyService>(this);
-                await ec.IncrementCurrency(userId, CurrencyType.Tickets, dailyTickets);
+                await ec.IncrementCurrency(CreatorType.User, userId, CurrencyType.Tickets, dailyTickets);
                 await InsertAsync("user_transaction", new
                 {
                     type = PurchaseType.TicketsStipend,
                     user_id_one = userId,
                     user_id_two = 1,
-                    currency_type = 1,
+                    currency_type = CurrencyType.Tickets,
                     amount = dailyTickets,
                 });
-                // redis
-                await redis.StringSetAsync(redisKey, "{}", stipendTimespan);
             }
-
-            return 0;
-        });
-    }
-
-    public async Task EarnDailyRobuxNoVirusNoScamHindiSubtitles(long userId, bool isStaff)
-    {
-        var membershipType = await GetUserMembership(userId);
-        if (membershipType == null)
-            return;
-        var metadata = MembershipMetadata.GetMetadata(membershipType.membershipType);
-        var dailyRobux = isStaff ? 1000 : metadata.dailyRobux;
-        if (dailyRobux == 0)
-            return;
-
-        var stipendTimespan = TimeSpan.FromHours(23).Add(TimeSpan.FromMinutes(55));
-
-        // redis is faster than opening a transaction on every page visit, so we need to check that first
-        var redisKey = "dailyrobux:v1:" + userId;
-        if ((await redis.StringGetAsync(redisKey)) != null)
-        {
-            // User already got daily robux in the past timespan, so do nothing
-            return;
-        }
-
-        // WEB-36
-        var l = "BuildersClubStipendLockV1:" + userId;
-        await using var robuxLock = await Cache.redLock.CreateLockAsync(l, TimeSpan.FromSeconds(5));
-        if (!robuxLock.IsAcquired) return;
-
-        await InTransaction(async trx =>
-        {
-            var time = DateTime.UtcNow;
-            var lastTransaction = await db.QuerySingleOrDefaultAsync<Total>(
-                "SELECT COUNT(*) AS total FROM user_transaction WHERE user_id_one = :id AND type = :type AND created_at >= :time", new
-                {
-                    id = userId,
-                    type = PurchaseType.BuildersClubStipend,
-                    time = time.Subtract(stipendTimespan),
-                }, trx);
-
-            if (lastTransaction.total == 0)
-            {
-                // increment balance, create transaction
-                await db.ExecuteAsync(
-                    "UPDATE user_economy SET balance_robux = balance_robux + :amt WHERE user_id = :id", new
-                    {
-                        id = userId,
-                        amt = dailyRobux,
-                    });
-                await InsertAsync("user_transaction", new
-                {
-                    type = PurchaseType.BuildersClubStipend,
-                    user_id_one = userId,
-                    user_id_two = 1,
-                    currency_type = 1,
-                    amount = dailyRobux,
-                });
-                // redis
-                await redis.StringSetAsync(redisKey, "{}", stipendTimespan);
-            }
+            // Either we just paid, or a payout already exists inside the window - cache that fact either way.
+            await redis.StringSetAsync(redisKey, "{}", stipendTimespan);
 
             return 0;
         });

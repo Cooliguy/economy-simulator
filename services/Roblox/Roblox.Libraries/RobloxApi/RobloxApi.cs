@@ -152,12 +152,103 @@ public class MultiGetBundlesResponse
     public List<BundleResponseEntry> data { get; set; }
 }
 
+public class RobloxAssetCreator
+{
+    public string? Name { get; set; }
+    /// <summary>"User" or "Group".</summary>
+    public string? CreatorType { get; set; }
+    /// <summary>The user's or the group's id.</summary>
+    public long CreatorTargetId { get; set; }
+}
+
+public class RobloxAssetDetails
+{
+    public string? Name { get; set; }
+    public string? Description { get; set; }
+    public int AssetTypeId { get; set; }
+    public RobloxAssetCreator? Creator { get; set; }
+}
+
+public class RobloxDownloadException : Exception
+{
+    public RobloxDownloadException(string message) : base(message) { }
+}
+
 public class RobloxApi
 {
     private static HttpClient _client { get; } = new(new HttpClientHandler()
     {
         AutomaticDecompression = DecompressionMethods.All,
     });
+
+    private static readonly JsonSerializerOptions CaseInsensitive = new() { PropertyNameCaseInsensitive = true };
+
+    /// <summary>An item's name, type and creator (economy.roblox.com, needs no login).</summary>
+    public async Task<RobloxAssetDetails> GetAssetDetails(long assetId)
+    {
+        using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var result = await _client.GetAsync($"https://economy.roblox.com/v2/assets/{assetId}/details", cancel.Token);
+        if (result.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.BadRequest)
+            throw new RobloxDownloadException("Roblox has no item with this id.");
+        if (!result.IsSuccessStatusCode)
+            throw new RobloxDownloadException("Roblox did not give the item's details (" + (int)result.StatusCode + "). Try again in a minute.");
+        var details = JsonSerializer.Deserialize<RobloxAssetDetails>(await result.Content.ReadAsStringAsync(cancel.Token), CaseInsensitive);
+        if (details?.Creator == null || details.AssetTypeId == 0)
+            throw new RobloxDownloadException("Roblox gave broken item details. Try again in a minute.");
+        return details;
+    }
+
+    /// <summary>
+    /// Downloads an asset's file. Roblox only gives files to signed-in requests now, so with an Open Cloud API key
+    /// this goes through apis.roblox.com (the key's account must be allowed to use the asset); without one it tries
+    /// the old public way, which works for few assets.
+    /// </summary>
+    public async Task<byte[]> DownloadAsset(long assetId, string? apiKey, int maxBytes)
+    {
+        using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        HttpResponseMessage result;
+        for (var attempt = 0; ; attempt++)
+        {
+            var useKey = !string.IsNullOrWhiteSpace(apiKey);
+            var msg = new HttpRequestMessage(HttpMethod.Get, useKey
+                ? $"https://apis.roblox.com/asset-delivery-api/v1/assetId/{assetId}"
+                : $"https://assetdelivery.roblox.com/v1/assetId/{assetId}");
+            if (useKey) msg.Headers.Add("x-api-key", apiKey!.Trim());
+            result = await _client.SendAsync(msg, cancel.Token);
+            if (result.StatusCode == HttpStatusCode.TooManyRequests && attempt < 5)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(2), cancel.Token);
+                continue;
+            }
+            break;
+        }
+        if (result.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+            throw new RobloxDownloadException(string.IsNullOrWhiteSpace(apiKey)
+                ? $"Roblox wants a login to download asset {assetId}. Add your Roblox Open Cloud API key on this page."
+                : $"Roblox refused your API key for asset {assetId}. Check the key has the Legacy Assets read permission and belongs to the item's creator.");
+        if (!result.IsSuccessStatusCode)
+            throw new RobloxDownloadException($"Roblox did not give asset {assetId} ({(int)result.StatusCode}).");
+        var body = await result.Content.ReadAsStringAsync(cancel.Token);
+        string? location;
+        try { location = JsonSerializer.Deserialize<AssetDeliveryResponse>(body)?.location; }
+        catch (JsonException) { location = null; }
+        if (string.IsNullOrEmpty(location) || !Uri.TryCreate(location, UriKind.Absolute, out var uri) || uri.Scheme != "https")
+            throw new RobloxDownloadException($"Roblox did not give a download link for asset {assetId}.");
+
+        var file = await _client.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, cancel.Token);
+        if (!file.IsSuccessStatusCode)
+            throw new RobloxDownloadException($"Downloading asset {assetId} from Roblox failed ({(int)file.StatusCode}).");
+        await using var stream = await file.Content.ReadAsStreamAsync(cancel.Token);
+        var ms = new MemoryStream();
+        var buffer = new byte[81920];
+        int read;
+        while ((read = await stream.ReadAsync(buffer, cancel.Token)) > 0)
+        {
+            ms.Write(buffer, 0, read);
+            if (ms.Length > maxBytes) throw new RobloxDownloadException($"Asset {assetId} is too big.");
+        }
+        return ms.ToArray();
+    }
 
     public async Task<ProductInfoWithAssetDelivery> GetProductInfoAssetDelivery(long assetId)
     {

@@ -10,6 +10,10 @@ LimitNOFILE=900000
 LimitNPROC=900000
 # Required on some systems
 WorkingDirectory=/home/website/RobloxWeb/services/AssetValidationServiceV2/
+# AVS_AUTHORIZATION (required, must match AssetValidation:Authorization in appsettings.json),
+# optional AVS_LISTEN (default 127.0.0.1:4300) and AVS_MAX_BODY_MB (default 100).
+# Keep this file readable only by the service user: chmod 600.
+EnvironmentFile=/etc/rer/asset-validation.env
 Restart=always
 # Restart service after 1 second if service crashes
 RestartSec=5

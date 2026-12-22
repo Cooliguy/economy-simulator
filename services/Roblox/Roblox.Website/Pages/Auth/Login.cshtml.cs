@@ -40,6 +40,7 @@ public class Login : RobloxPageModel
     public string? applicationId { get; set; }
     public string? errorMessage { get; set; }
     public string siteKey => Configuration.HCaptchaPublicKey;
+    public bool captchaEnabled => HCaptcha.Enabled;
     public void OnGet()
     {
         try
@@ -110,7 +111,7 @@ public class Login : RobloxPageModel
             return new PageResult();
         }
 
-        if (string.IsNullOrEmpty(hCaptchaResponse))
+        if (HCaptcha.Enabled && string.IsNullOrEmpty(hCaptchaResponse))
         {
             errorMessage = BadCaptchaMessage;
             return new PageResult();
@@ -146,7 +147,7 @@ public class Login : RobloxPageModel
         }
 
         // Check captcha AFTER basic validation (but not before username/password checks!)
-        if (!await HCaptcha.IsValid(rawIpAddress, hCaptchaResponse))
+        if (!await HCaptcha.IsValid(hCaptchaResponse))
         {
             errorMessage = BadCaptchaMessage;
             Metrics.UserMetrics.ReportCaptchaFailure(UserMetrics.CaptchaFailureType.Login);
